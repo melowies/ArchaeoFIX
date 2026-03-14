@@ -1,6 +1,8 @@
 from rest_framework import viewsets
 from rest_framework.filters import OrderingFilter, SearchFilter
 
+from apps.common.permissions import IsAuthenticatedReadOnlyOrReferenceManager
+
 from .models import ExcavationSite, FindSpot, QRTag
 from .serializers import ExcavationSiteSerializer, FindSpotSerializer, QRTagSerializer
 
@@ -8,6 +10,7 @@ from .serializers import ExcavationSiteSerializer, FindSpotSerializer, QRTagSeri
 class ExcavationSiteViewSet(viewsets.ModelViewSet):
     queryset = ExcavationSite.objects.all()
     serializer_class = ExcavationSiteSerializer
+    permission_classes = (IsAuthenticatedReadOnlyOrReferenceManager,)
     filter_backends = (SearchFilter, OrderingFilter)
     search_fields = ("name", "code", "country", "region")
     ordering_fields = ("name", "created_at", "updated_at")
@@ -15,6 +18,7 @@ class ExcavationSiteViewSet(viewsets.ModelViewSet):
 
 class FindSpotViewSet(viewsets.ModelViewSet):
     serializer_class = FindSpotSerializer
+    permission_classes = (IsAuthenticatedReadOnlyOrReferenceManager,)
     filter_backends = (SearchFilter, OrderingFilter)
     search_fields = ("code", "name", "context", "manual_location_description")
     ordering_fields = ("code", "created_at", "updated_at")
@@ -29,6 +33,7 @@ class FindSpotViewSet(viewsets.ModelViewSet):
 
 class QRTagViewSet(viewsets.ModelViewSet):
     serializer_class = QRTagSerializer
+    permission_classes = (IsAuthenticatedReadOnlyOrReferenceManager,)
     filter_backends = (SearchFilter, OrderingFilter)
     search_fields = ("code", "site__code", "find_spot__code", "find_spot__name")
     ordering_fields = ("code", "created_at", "updated_at")

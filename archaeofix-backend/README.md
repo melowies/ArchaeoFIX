@@ -75,6 +75,13 @@ On Windows this project defaults to `solo` with concurrency `1` to avoid the `pr
 - `POST /api/v1/matching/fragments/<uuid:fragment_id>/generate-embedding/`
 - `GET /api/v1/matching/fragments/<uuid:fragment_id>/suggestions/`
 
+## Basic Role Rules
+
+- All authenticated users can read the API resources
+- `admin` and `archaeologist` can create, update, and delete excavation reference data
+- `field_staff` can create and update fragment records and fragment images
+- `DELETE` operations for fragment resources are limited to `admin` and `archaeologist`
+
 ## Notes
 
 - The Celery task for embedding generation is intentionally a placeholder.

@@ -31,3 +31,22 @@ class User(AbstractUser, BaseModel):
 
     def __str__(self):
         return self.email
+
+    @property
+    def is_admin_role(self):
+        return self.role == self.Role.ADMIN
+
+    @property
+    def is_archaeologist_role(self):
+        return self.role == self.Role.ARCHAEOLOGIST
+
+    @property
+    def is_field_staff_role(self):
+        return self.role == self.Role.FIELD_STAFF
+
+    @property
+    def can_manage_reference_data(self):
+        return self.is_superuser or self.role in {
+            self.Role.ADMIN,
+            self.Role.ARCHAEOLOGIST,
+        }

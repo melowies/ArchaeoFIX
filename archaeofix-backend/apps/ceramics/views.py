@@ -1,6 +1,8 @@
 from rest_framework import viewsets
 from rest_framework.filters import OrderingFilter, SearchFilter
-from rest_framework.parsers import FormParser, MultiPartParser
+from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
+
+from apps.common.permissions import IsAuthenticatedReadOnlyOrFragmentEditor
 
 from .models import CeramicFragment, FragmentImage
 from .serializers import CeramicFragmentSerializer, FragmentImageSerializer
@@ -8,6 +10,7 @@ from .serializers import CeramicFragmentSerializer, FragmentImageSerializer
 
 class CeramicFragmentViewSet(viewsets.ModelViewSet):
     serializer_class = CeramicFragmentSerializer
+    permission_classes = (IsAuthenticatedReadOnlyOrFragmentEditor,)
     filter_backends = (SearchFilter, OrderingFilter)
     search_fields = ("fragment_code", "title", "description", "notes")
     ordering_fields = ("fragment_code", "recorded_at", "created_at", "updated_at")
@@ -43,7 +46,8 @@ class CeramicFragmentViewSet(viewsets.ModelViewSet):
 
 class FragmentImageViewSet(viewsets.ModelViewSet):
     serializer_class = FragmentImageSerializer
-    parser_classes = (MultiPartParser, FormParser)
+    permission_classes = (IsAuthenticatedReadOnlyOrFragmentEditor,)
+    parser_classes = (MultiPartParser, FormParser, JSONParser)
     filter_backends = (SearchFilter, OrderingFilter)
     search_fields = ("fragment__fragment_code", "caption")
     ordering_fields = ("created_at", "updated_at")
