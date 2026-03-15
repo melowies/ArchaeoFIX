@@ -1,16 +1,16 @@
-from django.urls import path
+from rest_framework.routers import DefaultRouter
 
-from .views import FragmentMatchSuggestionListView, TriggerEmbeddingGenerationView
+from .views import (
+    AIMatchCandidateViewSet,
+    ExpertReviewViewSet,
+    FragmentEmbeddingViewSet,
+    ManualMatchViewSet,
+)
 
-urlpatterns = [
-    path(
-        "fragments/<uuid:fragment_id>/generate-embedding/",
-        TriggerEmbeddingGenerationView.as_view(),
-        name="generate-fragment-embedding",
-    ),
-    path(
-        "fragments/<uuid:fragment_id>/suggestions/",
-        FragmentMatchSuggestionListView.as_view(),
-        name="fragment-match-suggestions",
-    ),
-]
+router = DefaultRouter()
+router.register("fragment-embeddings", FragmentEmbeddingViewSet, basename="fragment-embedding")
+router.register("ai-match-candidates", AIMatchCandidateViewSet, basename="ai-match-candidate")
+router.register("expert-reviews", ExpertReviewViewSet, basename="expert-review")
+router.register("manual-matches", ManualMatchViewSet, basename="manual-match")
+
+urlpatterns = router.urls

@@ -1,33 +1,33 @@
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as DjangoUserAdmin
 
-from .models import User
+from .models import Role, SiteMembership, User
 
 
 @admin.register(User)
 class UserAdmin(DjangoUserAdmin):
     ordering = ("email",)
     list_display = (
+        "id",
         "email",
-        "first_name",
-        "last_name",
-        "role",
-        "is_staff",
+        "full_name",
+        "is_superuser",
         "is_active",
+        "created_at",
     )
-    list_filter = ("role", "is_staff", "is_superuser", "is_active")
-    search_fields = ("email", "first_name", "last_name")
+    list_filter = ("is_superuser", "is_active")
+    search_fields = ("email", "full_name")
     readonly_fields = ("id", "last_login", "created_at", "updated_at")
+    filter_horizontal = ("groups", "user_permissions")
 
     fieldsets = (
         (None, {"fields": ("id", "email", "password")}),
-        ("Personal info", {"fields": ("first_name", "last_name", "role")}),
+        ("Personal info", {"fields": ("full_name",)}),
         (
             "Permissions",
             {
                 "fields": (
                     "is_active",
-                    "is_staff",
                     "is_superuser",
                     "groups",
                     "user_permissions",
@@ -44,14 +44,25 @@ class UserAdmin(DjangoUserAdmin):
                 "classes": ("wide",),
                 "fields": (
                     "email",
+                    "full_name",
                     "password1",
                     "password2",
-                    "role",
-                    "first_name",
-                    "last_name",
-                    "is_staff",
+                    "is_superuser",
                     "is_active",
                 ),
             },
         ),
     )
+
+
+@admin.register(Role)
+class RoleAdmin(admin.ModelAdmin):
+    list_display = ("id", "name", "description", "created_at")
+    search_fields = ("name", "description")
+
+
+@admin.register(SiteMembership)
+class SiteMembershipAdmin(admin.ModelAdmin):
+    list_display = ("id", "user", "site", "role", "is_active", "assigned_at")
+    list_filter = ("is_active", "role", "site")
+    search_fields = ("user__email", "site__site_code", "site__name", "role__name")

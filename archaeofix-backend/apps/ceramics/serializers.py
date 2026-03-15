@@ -13,9 +13,10 @@ class FragmentImageSerializer(serializers.ModelSerializer):
             "id",
             "fragment",
             "fragment_code",
-            "image",
-            "caption",
+            "file_path",
             "is_primary",
+            "caption",
+            "image_order",
             "uploaded_by",
             "uploaded_by_email",
             "created_at",
@@ -26,12 +27,12 @@ class FragmentImageSerializer(serializers.ModelSerializer):
 
 class CeramicFragmentSerializer(serializers.ModelSerializer):
     images = FragmentImageSerializer(many=True, read_only=True)
+    site_code = serializers.CharField(source="site.site_code", read_only=True)
+    work_unit_code = serializers.CharField(source="work_unit.unit_code", read_only=True)
     created_by_email = serializers.EmailField(source="created_by.email", read_only=True)
-    site_id = serializers.UUIDField(source="find_spot.site_id", read_only=True)
-    find_spot_code = serializers.CharField(source="find_spot.code", read_only=True)
-    qr_tag_code = serializers.CharField(source="qr_tag.code", read_only=True)
-    embedding_status = serializers.CharField(source="embedding.status", read_only=True)
-    match_suggestions_count = serializers.SerializerMethodField()
+    current_reviewer_email = serializers.EmailField(
+        source="current_reviewer.email", read_only=True
+    )
 
     class Meta:
         model = CeramicFragment
@@ -40,30 +41,19 @@ class CeramicFragmentSerializer(serializers.ModelSerializer):
             "fragment_code",
             "title",
             "description",
+            "material",
+            "color",
+            "condition_note",
+            "status",
+            "site",
+            "site_code",
+            "work_unit",
+            "work_unit_code",
             "find_spot",
-            "find_spot_code",
-            "site_id",
-            "qr_tag",
-            "qr_tag_code",
             "created_by",
             "created_by_email",
-            "recorded_at",
-            "status",
-            "material",
-            "ware_type",
-            "fabric_description",
-            "surface_treatment",
-            "color",
-            "preservation_state",
-            "period",
-            "height_mm",
-            "width_mm",
-            "thickness_mm",
-            "weight_g",
-            "is_diagnostic",
-            "notes",
-            "embedding_status",
-            "match_suggestions_count",
+            "current_reviewer",
+            "current_reviewer_email",
             "images",
             "created_at",
             "updated_at",
@@ -71,35 +61,27 @@ class CeramicFragmentSerializer(serializers.ModelSerializer):
         read_only_fields = ("created_by",)
 
     def validate(self, attrs):
+        site = attrs.get("site") or getattr(self.instance, "site", None)
+        work_unit = attrs.get("work_unit") or getattr(self.instance, "work_unit", None)
         find_spot = attrs.get("find_spot") or getattr(self.instance, "find_spot", None)
-        qr_tag = attrs.get("qr_tag") or getattr(self.instance, "qr_tag", None)
 
-        if qr_tag:
-            try:
-                assigned_fragment = qr_tag.fragment
-            except CeramicFragment.DoesNotExist:
-                assigned_fragment = None
+        if site and work_unit and work_unit.site_id != site.id:
+            raise serializers.ValidationError(
+                {"work_unit": "Selected work unit must belong to the selected site."}
+            )
 
-            if assigned_fragment and assigned_fragment != self.instance:
-                raise serializers.ValidationError(
-                    {"qr_tag": "This QR tag is already linked to another fragment."}
-                )
+        if site and find_spot and find_spot.site_id != site.id:
+            raise serializers.ValidationError(
+                {"find_spot": "Selected find spot must belong to the selected site."}
+            )
 
-            if find_spot and qr_tag.site_id != find_spot.site_id:
-                raise serializers.ValidationError(
-                    {"qr_tag": "The QR tag site must match the fragment find spot site."}
-                )
-
-            if find_spot and qr_tag.find_spot_id and qr_tag.find_spot_id != find_spot.id:
-                raise serializers.ValidationError(
-                    {
-                        "qr_tag": (
-                            "The QR tag find spot must match the fragment find spot when set."
-                        )
-                    }
-                )
+        if work_unit and find_spot and find_spot.work_unit_id and find_spot.work_unit_id != work_unit.id:
+            raise serializers.ValidationError(
+                {
+                    "find_spot": (
+                        "When selected find spot has a work unit, it must match fragment work unit."
+                    )
+                }
+            )
 
         return attrs
-
-    def get_match_suggestions_count(self, obj):
-        return obj.match_suggestions.count()

@@ -1,6 +1,5 @@
 import shutil
 import tempfile
-from unittest.mock import Mock, patch
 
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import override_settings
@@ -8,10 +7,9 @@ from django.urls import reverse
 from rest_framework import status
 from rest_framework.test import APITestCase
 
-from apps.accounts.models import User
+from apps.accounts.models import Role, SiteMembership, User
 from apps.ceramics.models import CeramicFragment, FragmentImage
 from apps.fieldwork.models import ExcavationSite, FindSpot
-from apps.matching.models import FragmentEmbedding
 
 
 class PermissionHardeningTests(APITestCase):
@@ -29,52 +27,85 @@ class PermissionHardeningTests(APITestCase):
         super().tearDownClass()
 
     def setUp(self):
-        self.admin_user = User.objects.create_user(
-            email="admin@example.com",
-            password="testpass123",
-            role=User.Role.ADMIN,
+        self.role_field_staff, _ = Role.objects.get_or_create(
+            name=Role.Name.FIELD_STAFF,
+            defaults={"description": "Field personnel role."},
         )
-        self.archaeologist = User.objects.create_user(
-            email="archaeologist@example.com",
+        self.role_expert, _ = Role.objects.get_or_create(
+            name=Role.Name.EXPERT_ARCHAEOLOGIST,
+            defaults={"description": "Expert archaeologist role."},
+        )
+
+        self.manager = User.objects.create_user(
+            email="manager@example.com",
             password="testpass123",
-            role=User.Role.ARCHAEOLOGIST,
+            full_name="Manager User",
         )
         self.owner = User.objects.create_user(
             email="owner@example.com",
             password="testpass123",
-            role=User.Role.FIELD_STAFF,
+            full_name="Owner User",
         )
         self.other_field_staff = User.objects.create_user(
             email="other@example.com",
             password="testpass123",
-            role=User.Role.FIELD_STAFF,
+            full_name="Other Field Staff",
         )
 
-        self.site = ExcavationSite.objects.create(name="Site A", code="SITE-A")
-        self.find_spot = FindSpot.objects.create(site=self.site, code="FS-001")
+        self.site = ExcavationSite.objects.create(site_code="SITE-A", name="Site A")
+        SiteMembership.objects.create(
+            user=self.manager,
+            site=self.site,
+            role=self.role_expert,
+            is_active=True,
+        )
+        SiteMembership.objects.create(
+            user=self.owner,
+            site=self.site,
+            role=self.role_field_staff,
+            is_active=True,
+        )
+        SiteMembership.objects.create(
+            user=self.other_field_staff,
+            site=self.site,
+            role=self.role_field_staff,
+            is_active=True,
+        )
+
+        self.find_spot = FindSpot.objects.create(
+            site=self.site,
+            input_method=FindSpot.InputMethod.QR,
+            qr_value="FS-001",
+        )
 
         self.owner_fragment = CeramicFragment.objects.create(
             fragment_code="FRAG-001",
             title="Owner Fragment",
+            material="Ceramic",
+            color="Brown",
+            site=self.site,
             find_spot=self.find_spot,
             created_by=self.owner,
         )
         self.other_fragment = CeramicFragment.objects.create(
             fragment_code="FRAG-002",
             title="Other Fragment",
+            material="Ceramic",
+            color="Gray",
+            site=self.site,
             find_spot=self.find_spot,
             created_by=self.other_field_staff,
         )
 
         self.owner_image = FragmentImage.objects.create(
             fragment=self.owner_fragment,
-            image=self._build_image("owner.jpg"),
+            file_path=self._build_image("owner.jpg"),
             caption="Owner image",
             uploaded_by=self.owner,
         )
         self.other_image = FragmentImage.objects.create(
             fragment=self.other_fragment,
-            image=self._build_image("other.jpg"),
+            file_path=self._build_image("other.jpg"),
             caption="Other image",
             uploaded_by=self.other_field_staff,
         )
@@ -117,11 +148,14 @@ class PermissionHardeningTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
 
     def test_admin_and_archaeologist_can_delete_any_fragment(self):
-        for user in (self.admin_user, self.archaeologist):
-            with self.subTest(role=user.role):
+        for user in (self.manager,):
+            with self.subTest(user=user.email):
                 fragment = CeramicFragment.objects.create(
-                    fragment_code=f"DEL-{user.role}",
+                    fragment_code=f"DEL-{user.id}",
                     title="Delete me",
+                    material="Ceramic",
+                    color="Red",
+                    site=self.site,
                     find_spot=self.find_spot,
                     created_by=self.other_field_staff,
                 )
@@ -167,8 +201,9 @@ class PermissionHardeningTests(APITestCase):
     def test_field_staff_can_update_image_on_owned_fragment(self):
         fragment_owned_image = FragmentImage.objects.create(
             fragment=self.owner_fragment,
-            image=self._build_image("fragment-owned.jpg"),
+            file_path=self._build_image("fragment-owned.jpg"),
             caption="Uploaded by someone else",
+            image_order=1,
             uploaded_by=self.other_field_staff,
         )
 
@@ -184,36 +219,37 @@ class PermissionHardeningTests(APITestCase):
         self.assertEqual(fragment_owned_image.caption, "Updated via fragment ownership")
 
     def test_admin_and_archaeologist_can_update_any_fragment(self):
-        for user in (self.admin_user, self.archaeologist):
-            with self.subTest(role=user.role):
+        for user in (self.manager,):
+            with self.subTest(user=user.email):
                 self._authenticate(user)
                 response = self.client.patch(
                     reverse("fragment-detail", args=[self.other_fragment.id]),
-                    {"title": f"Updated by {user.role}"},
+                    {"title": f"Updated by {user.email}"},
                     format="json",
                 )
                 self.assertEqual(response.status_code, status.HTTP_200_OK)
                 self.client.force_authenticate(user=None)
 
     def test_admin_and_archaeologist_can_update_any_image(self):
-        for user in (self.admin_user, self.archaeologist):
-            with self.subTest(role=user.role):
+        for user in (self.manager,):
+            with self.subTest(user=user.email):
                 self._authenticate(user)
                 response = self.client.patch(
                     reverse("fragment-image-detail", args=[self.other_image.id]),
-                    {"caption": f"Updated by {user.role}"},
+                    {"caption": f"Updated by {user.email}"},
                     format="json",
                 )
                 self.assertEqual(response.status_code, status.HTTP_200_OK)
                 self.client.force_authenticate(user=None)
 
     def test_admin_and_archaeologist_can_delete_any_image(self):
-        for user in (self.admin_user, self.archaeologist):
-            with self.subTest(role=user.role):
+        for user in (self.manager,):
+            with self.subTest(user=user.email):
                 image = FragmentImage.objects.create(
                     fragment=self.other_fragment,
-                    image=self._build_image(f"delete-{user.role}.jpg"),
+                    file_path=self._build_image(f"delete-{user.id}.jpg"),
                     caption="Delete me",
+                    image_order=1,
                     uploaded_by=self.other_field_staff,
                 )
                 self._authenticate(user)
@@ -224,29 +260,23 @@ class PermissionHardeningTests(APITestCase):
                 self.assertFalse(FragmentImage.objects.filter(id=image.id).exists())
                 self.client.force_authenticate(user=None)
 
-    @patch("apps.matching.views.queue_fragment_embedding_generation")
-    def test_only_admin_and_archaeologist_can_trigger_embedding_generation(self, mock_queue):
-        embedding = FragmentEmbedding.objects.create(
-            fragment=self.owner_fragment,
-            status=FragmentEmbedding.Status.QUEUED,
-            model_name="placeholder-backend-pipeline",
-            task_id="task-123",
-        )
-        mock_queue.return_value = (
-            Mock(id="task-123"),
-            embedding,
-        )
-        url = reverse("generate-fragment-embedding", args=[self.owner_fragment.id])
+    def test_only_reference_manager_can_create_fragment_embedding(self):
+        url = reverse("fragment-embedding-list")
+        payload = {
+            "fragment": str(self.owner_fragment.id),
+            "model_name": "unit-test-model",
+        }
 
         self._authenticate(self.owner)
-        response = self.client.post(url, format="json")
+        response = self.client.post(url, payload, format="json")
         self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
 
-        for user in (self.admin_user, self.archaeologist):
-            with self.subTest(role=user.role):
+        for user in (self.manager,):
+            with self.subTest(user=user.email):
                 self._authenticate(user)
-                response = self.client.post(url, format="json")
-                self.assertEqual(response.status_code, status.HTTP_202_ACCEPTED)
+                response = self.client.post(url, payload, format="json")
+                self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+                self.client.force_authenticate(user=None)
 
     def test_unauthenticated_users_are_denied_write_access(self):
         self.client.force_authenticate(user=None)
@@ -256,6 +286,9 @@ class PermissionHardeningTests(APITestCase):
             {
                 "fragment_code": "FRAG-003",
                 "title": "Unauthenticated fragment",
+                "material": "Ceramic",
+                "color": "Brown",
+                "site": str(self.site.id),
                 "find_spot": str(self.find_spot.id),
             },
             format="json",

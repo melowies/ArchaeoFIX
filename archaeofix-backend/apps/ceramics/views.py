@@ -12,27 +12,37 @@ class CeramicFragmentViewSet(viewsets.ModelViewSet):
     serializer_class = CeramicFragmentSerializer
     permission_classes = (IsAuthenticatedReadOnlyOrFragmentEditor,)
     filter_backends = (SearchFilter, OrderingFilter)
-    search_fields = ("fragment_code", "title", "description", "notes")
-    ordering_fields = ("fragment_code", "recorded_at", "created_at", "updated_at")
+    search_fields = (
+        "fragment_code",
+        "title",
+        "description",
+        "material",
+        "color",
+        "condition_note",
+    )
+    ordering_fields = ("fragment_code", "created_at", "updated_at")
 
     def get_queryset(self):
         queryset = (
             CeramicFragment.objects.select_related(
+                "site",
+                "work_unit",
                 "find_spot",
-                "find_spot__site",
-                "qr_tag",
                 "created_by",
-                "embedding",
+                "current_reviewer",
             )
-            .prefetch_related("images", "match_suggestions")
+            .prefetch_related("images")
             .all()
         )
         site_id = self.request.query_params.get("site")
+        work_unit_id = self.request.query_params.get("work_unit")
         find_spot_id = self.request.query_params.get("find_spot")
         status_value = self.request.query_params.get("status")
 
         if site_id:
-            queryset = queryset.filter(find_spot__site_id=site_id)
+            queryset = queryset.filter(site_id=site_id)
+        if work_unit_id:
+            queryset = queryset.filter(work_unit_id=work_unit_id)
         if find_spot_id:
             queryset = queryset.filter(find_spot_id=find_spot_id)
         if status_value:
@@ -50,10 +60,10 @@ class FragmentImageViewSet(viewsets.ModelViewSet):
     parser_classes = (MultiPartParser, FormParser, JSONParser)
     filter_backends = (SearchFilter, OrderingFilter)
     search_fields = ("fragment__fragment_code", "caption")
-    ordering_fields = ("created_at", "updated_at")
+    ordering_fields = ("image_order", "created_at", "updated_at")
 
     def get_queryset(self):
-        queryset = FragmentImage.objects.select_related("fragment", "uploaded_by").all()
+        queryset = FragmentImage.objects.select_related("fragment", "uploaded_by")
         fragment_id = self.request.query_params.get("fragment")
         if fragment_id:
             queryset = queryset.filter(fragment_id=fragment_id)

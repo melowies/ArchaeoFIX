@@ -2,8 +2,8 @@ import uuid
 from pathlib import Path
 
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.db import models
-from django.utils import timezone
 
 from apps.common.models import BaseModel
 
@@ -15,22 +15,42 @@ def fragment_image_upload_to(instance, filename):
 
 class CeramicFragment(BaseModel):
     class Status(models.TextChoices):
-        DRAFT = "draft", "Draft"
-        DOCUMENTED = "documented", "Documented"
-        QUEUED_FOR_MATCHING = "queued_for_matching", "Queued For Matching"
-        PROCESSED = "processed", "Processed"
+        DRAFT = "DRAFT", "Draft"
+        PHOTOS_UPLOADED = "PHOTOS_UPLOADED", "Photos Uploaded"
+        QR_LINKED = "QR_LINKED", "QR Linked"
+        PENDING_REVIEW = "PENDING_REVIEW", "Pending Review"
+        AI_SUGGESTED = "AI_SUGGESTED", "AI Suggested"
+        UNDER_REVIEW = "UNDER_REVIEW", "Under Review"
+        MATCHED = "MATCHED", "Matched"
+        ARCHIVED = "ARCHIVED", "Archived"
 
     fragment_code = models.CharField(max_length=80, unique=True)
     title = models.CharField(max_length=150)
     description = models.TextField(blank=True)
-    find_spot = models.ForeignKey(
-        "fieldwork.FindSpot",
+    material = models.CharField(max_length=100)
+    color = models.CharField(max_length=100)
+    condition_note = models.TextField(blank=True)
+    status = models.CharField(
+        max_length=24,
+        choices=Status.choices,
+        default=Status.DRAFT,
+        db_index=True,
+    )
+    site = models.ForeignKey(
+        "fieldwork.ExcavationSite",
         related_name="fragments",
         on_delete=models.PROTECT,
     )
-    qr_tag = models.OneToOneField(
-        "fieldwork.QRTag",
-        related_name="fragment",
+    work_unit = models.ForeignKey(
+        "fieldwork.WorkUnit",
+        related_name="fragments",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+    )
+    find_spot = models.ForeignKey(
+        "fieldwork.FindSpot",
+        related_name="fragments",
         on_delete=models.SET_NULL,
         null=True,
         blank=True,
@@ -38,35 +58,35 @@ class CeramicFragment(BaseModel):
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         related_name="created_fragments",
+        on_delete=models.PROTECT,
+    )
+    current_reviewer = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        related_name="reviewing_fragments",
         on_delete=models.SET_NULL,
         null=True,
         blank=True,
     )
-    recorded_at = models.DateTimeField(default=timezone.now)
-    status = models.CharField(
-        max_length=24,
-        choices=Status.choices,
-        default=Status.DOCUMENTED,
-        db_index=True,
-    )
-    material = models.CharField(max_length=100, default="ceramic")
-    ware_type = models.CharField(max_length=120, blank=True)
-    fabric_description = models.TextField(blank=True)
-    surface_treatment = models.CharField(max_length=120, blank=True)
-    color = models.CharField(max_length=120, blank=True)
-    preservation_state = models.CharField(max_length=120, blank=True)
-    period = models.CharField(max_length=120, blank=True)
-    height_mm = models.DecimalField(max_digits=8, decimal_places=2, null=True, blank=True)
-    width_mm = models.DecimalField(max_digits=8, decimal_places=2, null=True, blank=True)
-    thickness_mm = models.DecimalField(
-        max_digits=8, decimal_places=2, null=True, blank=True
-    )
-    weight_g = models.DecimalField(max_digits=8, decimal_places=2, null=True, blank=True)
-    is_diagnostic = models.BooleanField(default=False)
-    notes = models.TextField(blank=True)
 
     class Meta:
-        ordering = ("-recorded_at", "fragment_code")
+        ordering = ("-created_at", "fragment_code")
+
+    def clean(self):
+        if self.work_unit_id and self.work_unit.site_id != self.site_id:
+            raise ValidationError("Selected work unit must belong to the same site as the fragment.")
+
+        if self.find_spot_id and self.find_spot.site_id != self.site_id:
+            raise ValidationError("Selected find spot must belong to the same site as the fragment.")
+
+        if (
+            self.work_unit_id
+            and self.find_spot_id
+            and self.find_spot.work_unit_id
+            and self.find_spot.work_unit_id != self.work_unit_id
+        ):
+            raise ValidationError(
+                "When find spot has a work unit, it must match the fragment work unit."
+            )
 
     def __str__(self):
         return self.fragment_code
@@ -78,9 +98,10 @@ class FragmentImage(BaseModel):
         related_name="images",
         on_delete=models.CASCADE,
     )
-    image = models.ImageField(upload_to=fragment_image_upload_to)
-    caption = models.CharField(max_length=255, blank=True)
+    file_path = models.ImageField(upload_to=fragment_image_upload_to)
     is_primary = models.BooleanField(default=False)
+    caption = models.CharField(max_length=255, blank=True)
+    image_order = models.PositiveIntegerField(default=0)
     uploaded_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         related_name="uploaded_fragment_images",
@@ -90,7 +111,13 @@ class FragmentImage(BaseModel):
     )
 
     class Meta:
-        ordering = ("fragment__fragment_code", "created_at")
+        ordering = ("fragment__fragment_code", "image_order", "created_at")
+        constraints = [
+            models.UniqueConstraint(
+                fields=("fragment", "image_order"),
+                name="unique_fragment_image_order",
+            )
+        ]
 
     def __str__(self):
-        return f"{self.fragment.fragment_code} image"
+        return f"{self.fragment.fragment_code} image #{self.image_order}"

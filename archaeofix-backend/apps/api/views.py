@@ -12,18 +12,25 @@ class ApiRootView(APIView):
         return Response(
             {
                 "health": reverse("health-check", request=request),
+                "auth_signup": reverse("auth-signup", request=request),
                 "auth_login": reverse("auth-login", request=request),
                 "auth_refresh": reverse("auth-token-refresh", request=request),
                 "auth_me": reverse("auth-me", request=request),
+                "roles": reverse("role-list", request=request),
+                "site_memberships": reverse("site-membership-list", request=request),
                 "sites": reverse("excavation-site-list", request=request),
+                "teams": reverse("team-list", request=request),
+                "work_units": reverse("work-unit-list", request=request),
+                "work_unit_assignments": reverse(
+                    "work-unit-assignment-list", request=request
+                ),
                 "find_spots": reverse("find-spot-list", request=request),
-                "qr_tags": reverse("qr-tag-list", request=request),
                 "fragments": reverse("fragment-list", request=request),
                 "fragment_images": reverse("fragment-image-list", request=request),
-                "matching_templates": {
-                    "generate_embedding": "/api/v1/matching/fragments/{fragment_id}/generate-embedding/",
-                    "suggestions": "/api/v1/matching/fragments/{fragment_id}/suggestions/",
-                },
+                "fragment_embeddings": reverse("fragment-embedding-list", request=request),
+                "ai_match_candidates": reverse("ai-match-candidate-list", request=request),
+                "expert_reviews": reverse("expert-review-list", request=request),
+                "manual_matches": reverse("manual-match-list", request=request),
             }
         )
 

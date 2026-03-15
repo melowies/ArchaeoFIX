@@ -84,7 +84,7 @@ TEMPLATES = [
 DATABASES = {
     "default": env.db(
         "DATABASE_URL",
-        default="postgresql://archaeofix:archaeofix@127.0.0.1:5432/archaeofix",
+        default="postgresql://postgres:postgres@127.0.0.1:5433/archaeofix",
     )
 }
 DATABASES["default"]["ATOMIC_REQUESTS"] = True

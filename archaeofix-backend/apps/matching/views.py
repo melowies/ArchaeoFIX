@@ -1,46 +1,114 @@
-from django.shortcuts import get_object_or_404
-from rest_framework import status
-from rest_framework.generics import ListAPIView
-from rest_framework.permissions import IsAuthenticated
-from rest_framework.response import Response
-from rest_framework.views import APIView
+from rest_framework import viewsets
+from rest_framework.filters import OrderingFilter, SearchFilter
 
-from apps.ceramics.models import CeramicFragment
-from apps.common.permissions import (
-    IsAuthenticatedAndReferenceManager,
+from apps.common.permissions import IsAuthenticatedReadOnlyOrReferenceManager
+
+from .models import AIMatchCandidate, ExpertReview, FragmentEmbedding, ManualMatch
+from .serializers import (
+    AIMatchCandidateSerializer,
+    ExpertReviewSerializer,
+    FragmentEmbeddingSerializer,
+    ManualMatchSerializer,
 )
 
-from .models import MatchSuggestion
-from .serializers import FragmentEmbeddingSerializer, MatchSuggestionSerializer
-from .services import queue_fragment_embedding_generation
 
-
-class TriggerEmbeddingGenerationView(APIView):
-    permission_classes = (IsAuthenticatedAndReferenceManager,)
-
-    def post(self, request, fragment_id, *args, **kwargs):
-        fragment = get_object_or_404(CeramicFragment, pk=fragment_id)
-        async_result, embedding = queue_fragment_embedding_generation(fragment)
-
-        return Response(
-            {
-                "status": "queued",
-                "task_id": async_result.id,
-                "fragment_id": str(fragment.id),
-                "embedding": FragmentEmbeddingSerializer(embedding).data,
-            },
-            status=status.HTTP_202_ACCEPTED,
-        )
-
-
-class FragmentMatchSuggestionListView(ListAPIView):
-    serializer_class = MatchSuggestionSerializer
-    permission_classes = (IsAuthenticated,)
+class FragmentEmbeddingViewSet(viewsets.ModelViewSet):
+    serializer_class = FragmentEmbeddingSerializer
+    permission_classes = (IsAuthenticatedReadOnlyOrReferenceManager,)
+    filter_backends = (SearchFilter, OrderingFilter)
+    search_fields = ("fragment__fragment_code", "model_name")
+    ordering_fields = ("created_at", "updated_at")
 
     def get_queryset(self):
-        fragment = get_object_or_404(CeramicFragment, pk=self.kwargs["fragment_id"])
-        return MatchSuggestion.objects.select_related(
-            "fragment",
+        queryset = FragmentEmbedding.objects.select_related("fragment")
+        fragment_id = self.request.query_params.get("fragment")
+        model_name = self.request.query_params.get("model_name")
+
+        if fragment_id:
+            queryset = queryset.filter(fragment_id=fragment_id)
+        if model_name:
+            queryset = queryset.filter(model_name=model_name)
+
+        return queryset
+
+
+class AIMatchCandidateViewSet(viewsets.ModelViewSet):
+    serializer_class = AIMatchCandidateSerializer
+    permission_classes = (IsAuthenticatedReadOnlyOrReferenceManager,)
+    filter_backends = (SearchFilter, OrderingFilter)
+    search_fields = (
+        "source_fragment__fragment_code",
+        "candidate_fragment__fragment_code",
+        "reason",
+    )
+    ordering_fields = ("generated_at", "rank_order", "score")
+
+    def get_queryset(self):
+        queryset = AIMatchCandidate.objects.select_related(
+            "source_fragment",
             "candidate_fragment",
-            "reviewed_by",
-        ).filter(fragment=fragment)
+        )
+        source_fragment_id = self.request.query_params.get("source_fragment")
+        suggestion_status = self.request.query_params.get("suggestion_status")
+
+        if source_fragment_id:
+            queryset = queryset.filter(source_fragment_id=source_fragment_id)
+        if suggestion_status:
+            queryset = queryset.filter(suggestion_status=suggestion_status)
+
+        return queryset
+
+
+class ExpertReviewViewSet(viewsets.ModelViewSet):
+    serializer_class = ExpertReviewSerializer
+    permission_classes = (IsAuthenticatedReadOnlyOrReferenceManager,)
+    filter_backends = (SearchFilter, OrderingFilter)
+    search_fields = (
+        "candidate__source_fragment__fragment_code",
+        "candidate__candidate_fragment__fragment_code",
+        "expert_user__email",
+        "note",
+    )
+    ordering_fields = ("reviewed_at", "created_at", "updated_at")
+
+    def get_queryset(self):
+        queryset = ExpertReview.objects.select_related(
+            "candidate",
+            "candidate__source_fragment",
+            "candidate__candidate_fragment",
+            "expert_user",
+        )
+        candidate_id = self.request.query_params.get("candidate")
+        expert_user_id = self.request.query_params.get("expert_user")
+
+        if candidate_id:
+            queryset = queryset.filter(candidate_id=candidate_id)
+        if expert_user_id:
+            queryset = queryset.filter(expert_user_id=expert_user_id)
+
+        return queryset
+
+
+class ManualMatchViewSet(viewsets.ModelViewSet):
+    serializer_class = ManualMatchSerializer
+    permission_classes = (IsAuthenticatedReadOnlyOrReferenceManager,)
+    filter_backends = (SearchFilter, OrderingFilter)
+    search_fields = (
+        "fragment_a__fragment_code",
+        "fragment_b__fragment_code",
+        "expert_user__email",
+        "note",
+    )
+    ordering_fields = ("created_at", "updated_at")
+
+    def get_queryset(self):
+        queryset = ManualMatch.objects.select_related("fragment_a", "fragment_b", "expert_user")
+        expert_user_id = self.request.query_params.get("expert_user")
+        is_active = self.request.query_params.get("is_active")
+
+        if expert_user_id:
+            queryset = queryset.filter(expert_user_id=expert_user_id)
+        if is_active is not None:
+            queryset = queryset.filter(is_active=is_active.lower() == "true")
+
+        return queryset

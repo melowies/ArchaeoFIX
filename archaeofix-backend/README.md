@@ -33,7 +33,7 @@ Copy-Item .env.example .env
 Create the PostgreSQL database:
 
 ```powershell
-psql -U postgres -c "CREATE DATABASE archaeofix;"
+psql -h 127.0.0.1 -p 5433 -U postgres -c "CREATE DATABASE archaeofix;"
 ```
 
 Run migrations and create an admin user:
@@ -64,23 +64,30 @@ On Windows this project defaults to `solo` with concurrency `1` to avoid the `pr
 
 ## Main API Areas
 
+- `POST /api/v1/auth/signup/`
 - `POST /api/v1/auth/login/`
 - `POST /api/v1/auth/refresh/`
 - `GET /api/v1/auth/me/`
+- `CRUD /api/v1/auth/roles/`
+- `CRUD /api/v1/auth/site-memberships/`
 - `CRUD /api/v1/fieldwork/sites/`
+- `CRUD /api/v1/fieldwork/teams/`
+- `CRUD /api/v1/fieldwork/work-units/`
+- `CRUD /api/v1/fieldwork/work-unit-assignments/`
 - `CRUD /api/v1/fieldwork/find-spots/`
-- `CRUD /api/v1/fieldwork/qr-tags/`
 - `CRUD /api/v1/ceramics/fragments/`
 - `CRUD /api/v1/ceramics/fragment-images/`
-- `POST /api/v1/matching/fragments/<uuid:fragment_id>/generate-embedding/`
-- `GET /api/v1/matching/fragments/<uuid:fragment_id>/suggestions/`
+- `CRUD /api/v1/matching/fragment-embeddings/`
+- `CRUD /api/v1/matching/ai-match-candidates/`
+- `CRUD /api/v1/matching/expert-reviews/`
+- `CRUD /api/v1/matching/manual-matches/`
 
 ## Basic Role Rules
 
 - All authenticated users can read the API resources
-- `admin` and `archaeologist` can create, update, and delete excavation reference data
-- `field_staff` can create and update fragment records and fragment images
-- `DELETE` operations for fragment resources are limited to `admin` and `archaeologist`
+- Users with active site memberships in `EXPERT_ARCHAEOLOGIST` or `SUPERVISOR` roles (and superusers) can create, update, and delete reference and matching resources
+- Non-manager users can create and update only their own fragment resources
+- `DELETE` operations for fragment resources are limited to reference managers
 
 ## Notes
 
