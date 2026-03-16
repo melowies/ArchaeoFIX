@@ -54,6 +54,18 @@ class ExcavationSite(BaseModel):
     class Meta:
         ordering = ("name",)
 
+    @property
+    def effective_status(self):
+        from .services import get_effective_site_status
+
+        return get_effective_site_status(self)
+
+    @property
+    def is_permit_expiring_soon(self):
+        from .services import is_site_permit_expiring_soon
+
+        return is_site_permit_expiring_soon(self)
+
     def clean(self):
         if (
             self.permit_start_date

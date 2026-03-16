@@ -1,3 +1,5 @@
+from django.db.models import Case, CharField, F, Value, When
+from django.utils import timezone
 from rest_framework import viewsets
 from rest_framework.filters import OrderingFilter, SearchFilter
 
@@ -37,12 +39,29 @@ class ExcavationSiteViewSet(viewsets.ModelViewSet):
     )
 
     def get_queryset(self):
-        queryset = ExcavationSite.objects.select_related("created_by", "approved_by")
+        queryset = ExcavationSite.objects.select_related("created_by", "approved_by").annotate(
+            effective_status=Case(
+                When(
+                    status=ExcavationSite.Status.REJECTED,
+                    then=Value(ExcavationSite.Status.REJECTED),
+                ),
+                When(
+                    status=ExcavationSite.Status.PENDING_APPROVAL,
+                    then=Value(ExcavationSite.Status.PENDING_APPROVAL),
+                ),
+                When(
+                    permit_end_date__lt=timezone.localdate(),
+                    then=Value(ExcavationSite.Status.EXPIRED),
+                ),
+                default=F("status"),
+                output_field=CharField(),
+            )
+        )
         status_value = self.request.query_params.get("status")
         created_by_id = self.request.query_params.get("created_by")
 
         if status_value:
-            queryset = queryset.filter(status=status_value)
+            queryset = queryset.filter(effective_status=status_value)
         if created_by_id:
             queryset = queryset.filter(created_by_id=created_by_id)
 

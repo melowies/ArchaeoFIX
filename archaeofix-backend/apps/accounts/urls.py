@@ -7,10 +7,12 @@ from .views import (
     CustomTokenRefreshView,
     RoleViewSet,
     SignUpView,
+    SiteInvitationViewSet,
     SiteMembershipViewSet,
 )
 
 router = DefaultRouter()
+router.register("invitations", SiteInvitationViewSet, basename="invitation")
 router.register("roles", RoleViewSet, basename="role")
 router.register("site-memberships", SiteMembershipViewSet, basename="site-membership")
 

@@ -16,6 +16,7 @@ class ApiRootView(APIView):
                 "auth_login": reverse("auth-login", request=request),
                 "auth_refresh": reverse("auth-token-refresh", request=request),
                 "auth_me": reverse("auth-me", request=request),
+                "invitations": reverse("invitation-list", request=request),
                 "roles": reverse("role-list", request=request),
                 "site_memberships": reverse("site-membership-list", request=request),
                 "sites": reverse("excavation-site-list", request=request),

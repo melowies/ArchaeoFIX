@@ -1,11 +1,14 @@
+from django.utils import timezone
 from rest_framework import serializers
 
 from .models import ExcavationSite, FindSpot, Team, WorkUnit, WorkUnitAssignment
+from .services import get_effective_site_status, is_site_permit_expiring_soon
 
 
 class ExcavationSiteSerializer(serializers.ModelSerializer):
     created_by_email = serializers.EmailField(source="created_by.email", read_only=True)
     approved_by_email = serializers.EmailField(source="approved_by.email", read_only=True)
+    is_permit_expiring_soon = serializers.SerializerMethodField()
 
     class Meta:
         model = ExcavationSite
@@ -19,6 +22,7 @@ class ExcavationSiteSerializer(serializers.ModelSerializer):
             "permit_file",
             "permit_start_date",
             "permit_end_date",
+            "is_permit_expiring_soon",
             "created_by",
             "created_by_email",
             "approved_by",
@@ -28,6 +32,14 @@ class ExcavationSiteSerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
         )
+
+    def get_is_permit_expiring_soon(self, obj):
+        return is_site_permit_expiring_soon(obj)
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        data["status"] = get_effective_site_status(instance)
+        return data
 
     def validate(self, attrs):
         permit_start_date = attrs.get("permit_start_date")
@@ -58,6 +70,15 @@ class ExcavationSiteSerializer(serializers.ModelSerializer):
         if bool(approved_by) != bool(approved_at):
             raise serializers.ValidationError(
                 {"approved_at": "approved_by and approved_at must be set together."}
+            )
+
+        if (
+            status == ExcavationSite.Status.ACTIVE
+            and permit_end_date
+            and permit_end_date < timezone.localdate()
+        ):
+            raise serializers.ValidationError(
+                {"status": "A site with an expired permit cannot remain ACTIVE."}
             )
 
         return attrs
