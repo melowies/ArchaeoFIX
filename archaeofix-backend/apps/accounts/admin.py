@@ -1,7 +1,7 @@
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as DjangoUserAdmin
 
-from .models import Role, SiteMembership, User
+from .models import Role, SiteInvitation, SiteMembership, User
 
 
 @admin.register(User)
@@ -63,6 +63,33 @@ class RoleAdmin(admin.ModelAdmin):
 
 @admin.register(SiteMembership)
 class SiteMembershipAdmin(admin.ModelAdmin):
-    list_display = ("id", "user", "site", "role", "is_active", "assigned_at")
+    list_display = (
+        "id",
+        "user",
+        "site",
+        "role",
+        "invited_by",
+        "is_active",
+        "assigned_at",
+        "activated_at",
+        "deactivated_at",
+    )
     list_filter = ("is_active", "role", "site")
     search_fields = ("user__email", "site__site_code", "site__name", "role__name")
+
+
+@admin.register(SiteInvitation)
+class SiteInvitationAdmin(admin.ModelAdmin):
+    list_display = (
+        "id",
+        "site",
+        "email",
+        "role",
+        "team",
+        "status",
+        "invited_by",
+        "expires_at",
+        "accepted_at",
+    )
+    list_filter = ("status", "role", "site")
+    search_fields = ("email", "site__site_code", "site__name", "token")

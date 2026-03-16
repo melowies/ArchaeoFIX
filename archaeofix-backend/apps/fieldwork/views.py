@@ -14,12 +14,39 @@ from .serializers import (
 
 
 class ExcavationSiteViewSet(viewsets.ModelViewSet):
-    queryset = ExcavationSite.objects.all()
     serializer_class = ExcavationSiteSerializer
     permission_classes = (IsAuthenticatedReadOnlyOrReferenceManager,)
     filter_backends = (SearchFilter, OrderingFilter)
-    search_fields = ("site_code", "name", "description")
-    ordering_fields = ("site_code", "name", "created_at", "updated_at")
+    search_fields = (
+        "site_code",
+        "name",
+        "description",
+        "status",
+        "permit_number",
+        "created_by__email",
+        "approved_by__email",
+    )
+    ordering_fields = (
+        "site_code",
+        "name",
+        "status",
+        "permit_start_date",
+        "permit_end_date",
+        "created_at",
+        "updated_at",
+    )
+
+    def get_queryset(self):
+        queryset = ExcavationSite.objects.select_related("created_by", "approved_by")
+        status_value = self.request.query_params.get("status")
+        created_by_id = self.request.query_params.get("created_by")
+
+        if status_value:
+            queryset = queryset.filter(status=status_value)
+        if created_by_id:
+            queryset = queryset.filter(created_by_id=created_by_id)
+
+        return queryset
 
 
 class TeamViewSet(viewsets.ModelViewSet):

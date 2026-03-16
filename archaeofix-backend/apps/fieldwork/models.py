@@ -1,3 +1,6 @@
+import uuid
+from pathlib import Path
+
 from django.core.exceptions import ValidationError
 from django.db import models
 from django.utils import timezone
@@ -5,13 +8,69 @@ from django.utils import timezone
 from apps.common.models import BaseModel
 
 
+def permit_upload_to(instance, filename):
+    extension = Path(filename).suffix.lower()
+    site_code = instance.site_code or "site"
+    return f"permits/{site_code}/{uuid.uuid4()}{extension}"
+
+
 class ExcavationSite(BaseModel):
+    class Status(models.TextChoices):
+        PENDING_APPROVAL = "PENDING_APPROVAL", "Pending Approval"
+        ACTIVE = "ACTIVE", "Active"
+        EXPIRED = "EXPIRED", "Expired"
+        REJECTED = "REJECTED", "Rejected"
+
     site_code = models.CharField(max_length=50, unique=True)
     name = models.CharField(max_length=200)
     description = models.TextField(blank=True)
+    status = models.CharField(
+        max_length=24,
+        choices=Status.choices,
+        default=Status.PENDING_APPROVAL,
+        db_index=True,
+    )
+    permit_number = models.CharField(max_length=100, blank=True)
+    permit_file = models.FileField(upload_to=permit_upload_to, null=True, blank=True)
+    permit_start_date = models.DateField(null=True, blank=True)
+    permit_end_date = models.DateField(null=True, blank=True)
+    created_by = models.ForeignKey(
+        "accounts.User",
+        related_name="created_excavation_sites",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+    )
+    approved_by = models.ForeignKey(
+        "accounts.User",
+        related_name="approved_excavation_sites",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+    )
+    approved_at = models.DateTimeField(null=True, blank=True)
+    rejection_reason = models.TextField(null=True, blank=True)
 
     class Meta:
         ordering = ("name",)
+
+    def clean(self):
+        if (
+            self.permit_start_date
+            and self.permit_end_date
+            and self.permit_end_date < self.permit_start_date
+        ):
+            raise ValidationError("permit_end_date cannot be earlier than permit_start_date.")
+
+        if bool(self.approved_by_id) != bool(self.approved_at):
+            raise ValidationError("approved_by and approved_at must be set together.")
+
+        if (
+            self.status == self.Status.ACTIVE
+            and self.permit_end_date
+            and self.permit_end_date < timezone.localdate()
+        ):
+            raise ValidationError("A site with an expired permit cannot remain ACTIVE.")
 
     def __str__(self):
         return f"{self.site_code} - {self.name}"
@@ -99,6 +158,22 @@ class WorkUnitAssignment(BaseModel):
                 name="unique_work_unit_assignment_role",
             )
         ]
+
+    def clean(self):
+        from apps.accounts.models import SiteMembership
+
+        if (
+            self.user_id
+            and self.work_unit_id
+            and not SiteMembership.objects.filter(
+                user_id=self.user_id,
+                site_id=self.work_unit.site_id,
+                is_active=True,
+            ).exists()
+        ):
+            raise ValidationError(
+                "User must have an active site membership for the work unit site."
+            )
 
     def __str__(self):
         return f"{self.work_unit.unit_code} - {self.user.email} ({self.assignment_role})"

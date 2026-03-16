@@ -1,5 +1,8 @@
+import uuid
+
 from django.contrib.auth.base_user import AbstractBaseUser
 from django.contrib.auth.models import PermissionsMixin
+from django.core.exceptions import ValidationError
 from django.db import models
 from django.utils import timezone
 
@@ -73,8 +76,17 @@ class SiteMembership(BaseModel):
         related_name="site_memberships",
         on_delete=models.PROTECT,
     )
+    invited_by = models.ForeignKey(
+        "accounts.User",
+        related_name="invited_site_memberships",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+    )
     is_active = models.BooleanField(default=True)
     assigned_at = models.DateTimeField(default=timezone.now)
+    activated_at = models.DateTimeField(null=True, blank=True)
+    deactivated_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ("site__name", "user__email")
@@ -87,3 +99,93 @@ class SiteMembership(BaseModel):
 
     def __str__(self):
         return f"{self.user.email} @ {self.site.site_code} ({self.role.name})"
+
+
+class SiteInvitation(BaseModel):
+    class Status(models.TextChoices):
+        PENDING = "PENDING", "Pending"
+        ACCEPTED = "ACCEPTED", "Accepted"
+        EXPIRED = "EXPIRED", "Expired"
+        CANCELLED = "CANCELLED", "Cancelled"
+
+    site = models.ForeignKey(
+        "fieldwork.ExcavationSite",
+        related_name="invitations",
+        on_delete=models.CASCADE,
+    )
+    email = models.EmailField(db_index=True)
+    role = models.ForeignKey(
+        "accounts.Role",
+        related_name="site_invitations",
+        on_delete=models.PROTECT,
+    )
+    invited_by = models.ForeignKey(
+        "accounts.User",
+        related_name="sent_site_invitations",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+    )
+    status = models.CharField(
+        max_length=20,
+        choices=Status.choices,
+        default=Status.PENDING,
+        db_index=True,
+    )
+    token = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    expires_at = models.DateTimeField(db_index=True)
+    accepted_at = models.DateTimeField(null=True, blank=True)
+    accepted_by = models.ForeignKey(
+        "accounts.User",
+        related_name="accepted_site_invitations",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+    )
+    team = models.ForeignKey(
+        "fieldwork.Team",
+        related_name="site_invitations",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+    )
+    message = models.TextField(blank=True)
+
+    class Meta:
+        ordering = ("-created_at", "site__name", "email")
+        indexes = [
+            models.Index(fields=("site", "status"), name="accounts_inv_site_status_idx"),
+            models.Index(
+                fields=("email", "status"),
+                name="accounts_inv_email_status_idx",
+            ),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=("site", "email", "role"),
+                condition=models.Q(status="PENDING"),
+                name="unique_pending_site_invitation",
+            )
+        ]
+
+    def clean(self):
+        if self.team_id and self.site_id and self.team.site_id != self.site_id:
+            raise ValidationError("Selected team must belong to the same site as the invitation.")
+
+        if self.status == self.Status.ACCEPTED and not self.accepted_at:
+            raise ValidationError("accepted_at is required when an invitation is accepted.")
+
+        if self.status == self.Status.ACCEPTED and not self.accepted_by_id:
+            raise ValidationError("accepted_by is required when an invitation is accepted.")
+
+        if self.accepted_at and self.status != self.Status.ACCEPTED:
+            raise ValidationError("accepted_at can only be set for accepted invitations.")
+
+        if self.accepted_by_id and self.status != self.Status.ACCEPTED:
+            raise ValidationError("accepted_by can only be set for accepted invitations.")
+
+        if self.accepted_by_id and self.accepted_by.email.lower() != self.email.lower():
+            raise ValidationError("accepted_by must match the invited email address.")
+
+    def __str__(self):
+        return f"{self.email} -> {self.site.site_code} ({self.status})"

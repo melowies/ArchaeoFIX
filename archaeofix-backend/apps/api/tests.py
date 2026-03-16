@@ -1,5 +1,6 @@
+import os
 import shutil
-import tempfile
+from pathlib import Path
 
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import override_settings
@@ -16,7 +17,9 @@ class PermissionHardeningTests(APITestCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        cls._media_root = tempfile.mkdtemp(prefix="archaeofix-test-media-")
+        cls._media_root = Path(os.getcwd()) / "test-media-api"
+        shutil.rmtree(cls._media_root, ignore_errors=True)
+        cls._media_root.mkdir(parents=True, exist_ok=True)
         cls._override = override_settings(MEDIA_ROOT=cls._media_root)
         cls._override.enable()
 

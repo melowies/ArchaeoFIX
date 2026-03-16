@@ -23,6 +23,7 @@ class SiteMembershipSerializer(serializers.ModelSerializer):
     site_code = serializers.CharField(source="site.site_code", read_only=True)
     site_name = serializers.CharField(source="site.name", read_only=True)
     role_name = serializers.CharField(source="role.name", read_only=True)
+    invited_by_email = serializers.EmailField(source="invited_by.email", read_only=True)
 
     class Meta:
         model = SiteMembership
@@ -35,8 +36,12 @@ class SiteMembershipSerializer(serializers.ModelSerializer):
             "site_name",
             "role",
             "role_name",
+            "invited_by",
+            "invited_by_email",
             "is_active",
             "assigned_at",
+            "activated_at",
+            "deactivated_at",
             "created_at",
             "updated_at",
         )

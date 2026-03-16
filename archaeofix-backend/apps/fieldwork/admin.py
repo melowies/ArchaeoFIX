@@ -5,8 +5,18 @@ from .models import ExcavationSite, FindSpot, Team, WorkUnit, WorkUnitAssignment
 
 @admin.register(ExcavationSite)
 class ExcavationSiteAdmin(admin.ModelAdmin):
-    list_display = ("id", "site_code", "name", "created_at")
-    search_fields = ("site_code", "name", "description")
+    list_display = (
+        "id",
+        "site_code",
+        "name",
+        "status",
+        "permit_number",
+        "created_by",
+        "approved_by",
+        "approved_at",
+    )
+    list_filter = ("status",)
+    search_fields = ("site_code", "name", "description", "permit_number")
 
 
 @admin.register(Team)

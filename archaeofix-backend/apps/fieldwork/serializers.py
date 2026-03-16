@@ -4,6 +4,9 @@ from .models import ExcavationSite, FindSpot, Team, WorkUnit, WorkUnitAssignment
 
 
 class ExcavationSiteSerializer(serializers.ModelSerializer):
+    created_by_email = serializers.EmailField(source="created_by.email", read_only=True)
+    approved_by_email = serializers.EmailField(source="approved_by.email", read_only=True)
+
     class Meta:
         model = ExcavationSite
         fields = (
@@ -11,9 +14,53 @@ class ExcavationSiteSerializer(serializers.ModelSerializer):
             "site_code",
             "name",
             "description",
+            "status",
+            "permit_number",
+            "permit_file",
+            "permit_start_date",
+            "permit_end_date",
+            "created_by",
+            "created_by_email",
+            "approved_by",
+            "approved_by_email",
+            "approved_at",
+            "rejection_reason",
             "created_at",
             "updated_at",
         )
+
+    def validate(self, attrs):
+        permit_start_date = attrs.get("permit_start_date")
+        if permit_start_date is None and self.instance is not None:
+            permit_start_date = self.instance.permit_start_date
+
+        permit_end_date = attrs.get("permit_end_date")
+        if permit_end_date is None and self.instance is not None:
+            permit_end_date = self.instance.permit_end_date
+
+        status = attrs.get("status")
+        if status is None and self.instance is not None:
+            status = self.instance.status
+
+        approved_by = attrs.get("approved_by")
+        if approved_by is None and self.instance is not None:
+            approved_by = self.instance.approved_by
+
+        approved_at = attrs.get("approved_at")
+        if approved_at is None and self.instance is not None:
+            approved_at = self.instance.approved_at
+
+        if permit_start_date and permit_end_date and permit_end_date < permit_start_date:
+            raise serializers.ValidationError(
+                {"permit_end_date": "permit_end_date cannot be earlier than permit_start_date."}
+            )
+
+        if bool(approved_by) != bool(approved_at):
+            raise serializers.ValidationError(
+                {"approved_at": "approved_by and approved_at must be set together."}
+            )
+
+        return attrs
 
 
 class TeamSerializer(serializers.ModelSerializer):
@@ -85,6 +132,27 @@ class WorkUnitAssignmentSerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
         )
+
+    def validate(self, attrs):
+        from apps.accounts.models import SiteMembership
+
+        work_unit = attrs.get("work_unit") or getattr(self.instance, "work_unit", None)
+        user = attrs.get("user") or getattr(self.instance, "user", None)
+
+        if (
+            work_unit
+            and user
+            and not SiteMembership.objects.filter(
+                user=user,
+                site=work_unit.site,
+                is_active=True,
+            ).exists()
+        ):
+            raise serializers.ValidationError(
+                {"user": "User must have an active site membership for this work unit site."}
+            )
+
+        return attrs
 
 
 class FindSpotSerializer(serializers.ModelSerializer):
