@@ -16,11 +16,7 @@ class AuthService {
   }) async {
     final response = await _dio.post(
       ApiEndpoints.signup,
-      data: {
-        'full_name': fullName,
-        'email': email,
-        'password': password,
-      },
+      data: {'full_name': fullName, 'email': email, 'password': password},
     );
 
     return User.fromJson(Map<String, dynamic>.from(response.data as Map));
@@ -50,5 +46,20 @@ class AuthService {
   Future<User> getCurrentUser() async {
     final response = await _dio.get(ApiEndpoints.me);
     return User.fromJson(Map<String, dynamic>.from(response.data as Map));
+  }
+
+  Future<void> changePassword({
+    required String currentPassword,
+    required String newPassword,
+    required String confirmPassword,
+  }) async {
+    await _dio.post(
+      ApiEndpoints.changePassword,
+      data: {
+        'current_password': currentPassword,
+        'new_password': newPassword,
+        'confirm_password': confirmPassword,
+      },
+    );
   }
 }

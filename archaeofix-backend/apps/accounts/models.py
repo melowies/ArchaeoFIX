@@ -32,6 +32,13 @@ class User(AbstractBaseUser, PermissionsMixin, BaseModel):
     email = models.EmailField(unique=True)
     password = models.CharField(max_length=128, db_column="password_hash")
     is_active = models.BooleanField(default=True, db_index=True)
+    active_membership = models.ForeignKey(
+        "accounts.SiteMembership",
+        related_name="+",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+    )
 
     USERNAME_FIELD = "email"
     REQUIRED_FIELDS = ["full_name"]
@@ -87,6 +94,9 @@ class SiteMembership(BaseModel):
     assigned_at = models.DateTimeField(default=timezone.now)
     activated_at = models.DateTimeField(null=True, blank=True)
     deactivated_at = models.DateTimeField(null=True, blank=True)
+    assignment_label = models.CharField(max_length=255, blank=True)
+    summary = models.CharField(max_length=255, blank=True)
+    responsibilities_notes = models.TextField(blank=True)
 
     class Meta:
         ordering = ("site__name", "user__email")

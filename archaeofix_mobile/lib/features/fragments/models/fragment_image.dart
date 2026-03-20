@@ -17,7 +17,7 @@ class FragmentImage {
     return FragmentImage(
       id: (json['id'] ?? '').toString(),
       fragmentId: (json['fragment'] ?? json['fragment_id'] ?? '').toString(),
-        imageUrl: (json['file_path'] ?? json['image'] ?? json['image_url'] ?? '')
+      imageUrl: (json['file_path'] ?? json['image'] ?? json['image_url'] ?? '')
           .toString(),
       caption: (json['caption'] ?? '').toString(),
       uploadedAt: json['created_at'] != null

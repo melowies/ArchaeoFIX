@@ -11,6 +11,9 @@ import '../features/auth/providers/auth_provider.dart';
 import '../features/fragments/data/repositories/fragment_repository.dart';
 import '../features/fragments/data/services/fragment_service.dart';
 import '../features/fragments/providers/fragment_provider.dart';
+import '../features/home/data/repositories/supervisor_repository.dart';
+import '../features/home/data/services/supervisor_service.dart';
+import '../features/home/providers/supervisor_refresh_notifier.dart';
 import '../features/upload/data/upload_repository.dart';
 import '../features/upload/data/upload_service.dart';
 import '../features/upload/providers/upload_provider.dart';
@@ -30,6 +33,8 @@ class _ArchaeoFixAppState extends State<ArchaeoFixApp> {
   late final AuthProvider _authProvider;
   late final FragmentProvider _fragmentProvider;
   late final UploadProvider _uploadProvider;
+  late final SupervisorRepository _supervisorRepository;
+  late final SupervisorRefreshNotifier _supervisorRefreshNotifier;
   late final AppRouter _appRouter;
 
   @override
@@ -46,6 +51,9 @@ class _ArchaeoFixAppState extends State<ArchaeoFixApp> {
     final fragmentRepository = FragmentRepository(
       fragmentService: FragmentService(_apiClient.dio),
     );
+    _supervisorRepository = SupervisorRepository(
+      supervisorService: SupervisorService(_apiClient.dio),
+    );
     final uploadRepository = UploadRepository(
       uploadService: UploadService(_apiClient.dio),
     );
@@ -55,6 +63,7 @@ class _ArchaeoFixAppState extends State<ArchaeoFixApp> {
       fragmentRepository: fragmentRepository,
     );
     _uploadProvider = UploadProvider(uploadRepository: uploadRepository);
+    _supervisorRefreshNotifier = SupervisorRefreshNotifier();
     _appRouter = AppRouter(_authProvider);
 
     unawaited(_authProvider.bootstrap());
@@ -65,6 +74,7 @@ class _ArchaeoFixAppState extends State<ArchaeoFixApp> {
     _authProvider.dispose();
     _fragmentProvider.dispose();
     _uploadProvider.dispose();
+    _supervisorRefreshNotifier.dispose();
     super.dispose();
   }
 
@@ -74,6 +84,10 @@ class _ArchaeoFixAppState extends State<ArchaeoFixApp> {
       providers: [
         Provider<TokenStorage>.value(value: _tokenStorage),
         Provider<ApiClient>.value(value: _apiClient),
+        Provider<SupervisorRepository>.value(value: _supervisorRepository),
+        ChangeNotifierProvider<SupervisorRefreshNotifier>.value(
+          value: _supervisorRefreshNotifier,
+        ),
         ChangeNotifierProvider<AuthProvider>.value(value: _authProvider),
         ChangeNotifierProvider<FragmentProvider>.value(
           value: _fragmentProvider,

@@ -1,0 +1,430 @@
+from datetime import date, timedelta
+from io import StringIO
+
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.core.management import call_command
+from django.urls import reverse
+from django.utils import timezone
+from rest_framework import status
+from rest_framework.test import APITestCase
+
+from apps.accounts.models import Role, SiteInvitation, SiteMembership, User
+from apps.fieldwork.models import (
+    ExcavationSite,
+    FindSpot,
+    Team,
+    WorkUnit,
+    WorkUnitAssignment,
+)
+from apps.ceramics.models import CeramicFragment
+
+
+class SupervisorApiTests(APITestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.role_field_staff, _ = Role.objects.get_or_create(
+            name=Role.Name.FIELD_STAFF,
+            defaults={"description": "Field staff role"},
+        )
+        cls.role_expert, _ = Role.objects.get_or_create(
+            name=Role.Name.EXPERT_ARCHAEOLOGIST,
+            defaults={"description": "Expert role"},
+        )
+        cls.role_supervisor, _ = Role.objects.get_or_create(
+            name=Role.Name.SUPERVISOR,
+            defaults={"description": "Supervisor role"},
+        )
+
+        cls.supervisor = User.objects.create_user(
+            email="supervisor.api@example.com",
+            password="testpass123",
+            full_name="Supervisor API",
+        )
+        cls.field_staff = User.objects.create_user(
+            email="field.api@example.com",
+            password="testpass123",
+            full_name="Field API",
+        )
+        cls.expert = User.objects.create_user(
+            email="expert.api@example.com",
+            password="testpass123",
+            full_name="Expert API",
+        )
+
+        today = timezone.localdate()
+        cls.active_site = ExcavationSite.objects.create(
+            site_code="SUP-ACTIVE",
+            name="Supervisor Active Site",
+            status=ExcavationSite.Status.ACTIVE,
+            permit_number="PRM-SUP-001",
+            permit_start_date=today - timedelta(days=20),
+            permit_end_date=today + timedelta(days=120),
+            created_by=cls.supervisor,
+            approved_by=cls.supervisor,
+            approved_at=timezone.now(),
+        )
+        cls.pending_site = ExcavationSite.objects.create(
+            site_code="SUP-PENDING",
+            name="Supervisor Pending Site",
+            status=ExcavationSite.Status.PENDING_APPROVAL,
+            permit_number="PRM-SUP-002",
+            permit_start_date=today + timedelta(days=10),
+            permit_end_date=today + timedelta(days=200),
+            created_by=cls.supervisor,
+        )
+        cls.rejected_site = ExcavationSite.objects.create(
+            site_code="SUP-REJECTED",
+            name="Supervisor Rejected Site",
+            status=ExcavationSite.Status.REJECTED,
+            permit_number="PRM-SUP-003",
+            permit_start_date=today - timedelta(days=5),
+            permit_end_date=today + timedelta(days=90),
+            created_by=cls.supervisor,
+        )
+
+        cls.active_team = Team.objects.create(
+            site=cls.active_site,
+            name="Supervisor Field Team",
+            description="Team for supervisor API tests.",
+        )
+        cls.review_team = Team.objects.create(
+            site=cls.active_site,
+            name="Supervisor Review Team",
+            description="Review team for supervisor API tests.",
+        )
+
+        cls.active_supervisor_membership = SiteMembership.objects.create(
+            user=cls.supervisor,
+            site=cls.active_site,
+            role=cls.role_supervisor,
+            is_active=True,
+            assignment_label="Operations lead",
+            summary="Supervisor summary",
+            responsibilities_notes="Supervisor notes",
+            activated_at=timezone.now(),
+        )
+        cls.pending_supervisor_membership = SiteMembership.objects.create(
+            user=cls.supervisor,
+            site=cls.pending_site,
+            role=cls.role_supervisor,
+            is_active=True,
+            assignment_label="Pending lead",
+            summary="Pending summary",
+            responsibilities_notes="Pending notes",
+            activated_at=timezone.now() - timedelta(days=1),
+        )
+        cls.rejected_supervisor_membership = SiteMembership.objects.create(
+            user=cls.supervisor,
+            site=cls.rejected_site,
+            role=cls.role_supervisor,
+            is_active=True,
+            assignment_label="Rejected lead",
+            summary="Rejected summary",
+            responsibilities_notes="Rejected notes",
+            activated_at=timezone.now() - timedelta(days=2),
+        )
+        cls.field_membership = SiteMembership.objects.create(
+            user=cls.field_staff,
+            site=cls.active_site,
+            role=cls.role_field_staff,
+            invited_by=cls.supervisor,
+            is_active=True,
+            assignment_label="Field recording",
+            summary="Field summary",
+            responsibilities_notes="Field notes",
+            activated_at=timezone.now(),
+        )
+        cls.expert_membership = SiteMembership.objects.create(
+            user=cls.expert,
+            site=cls.active_site,
+            role=cls.role_expert,
+            invited_by=cls.supervisor,
+            is_active=True,
+            assignment_label="Expert review",
+            summary="Expert summary",
+            responsibilities_notes="Expert notes",
+            activated_at=timezone.now(),
+        )
+
+        cls.supervisor.active_membership = cls.active_supervisor_membership
+        cls.supervisor.save(update_fields=("active_membership", "updated_at"))
+
+        cls.unit = WorkUnit.objects.create(
+            site=cls.active_site,
+            team=cls.active_team,
+            unit_code="SUP-A1-CTX101",
+            title="North Area Recording",
+            sector="North Area",
+            trench="A1",
+            layer="L1",
+            context_code="CTX-101",
+            qr_value="qr:sup:a1:ctx101",
+            description="Supervisor test unit.",
+            status=WorkUnit.Status.ACTIVE,
+        )
+        cls.find_spot = FindSpot.objects.create(
+            site=cls.active_site,
+            work_unit=cls.unit,
+            input_method=FindSpot.InputMethod.QR,
+            qr_value="findspot:sup:a1",
+        )
+        cls.fragment = CeramicFragment.objects.create(
+            fragment_code="SUP-FR-001",
+            title="Supervisor Fragment",
+            description="Fragment linked to unit detail.",
+            material="Ceramic",
+            color="Red",
+            condition_note="Stable",
+            status=CeramicFragment.Status.PENDING_REVIEW,
+            site=cls.active_site,
+            work_unit=cls.unit,
+            find_spot=cls.find_spot,
+            created_by=cls.field_staff,
+            current_reviewer=cls.expert,
+        )
+        WorkUnitAssignment.objects.create(
+            work_unit=cls.unit,
+            user=cls.supervisor,
+            assignment_role=WorkUnitAssignment.AssignmentRole.SUPERVISOR,
+            is_active=True,
+        )
+        WorkUnitAssignment.objects.create(
+            work_unit=cls.unit,
+            user=cls.field_staff,
+            assignment_role=WorkUnitAssignment.AssignmentRole.FIELD_STAFF,
+            is_active=True,
+        )
+
+        cls.pending_invitation = SiteInvitation.objects.create(
+            site=cls.active_site,
+            email="new.member@example.com",
+            role=cls.role_field_staff,
+            invited_by=cls.supervisor,
+            team=cls.active_team,
+            status=SiteInvitation.Status.PENDING,
+            expires_at=timezone.now() + timedelta(days=7),
+            message="Join the active site.",
+        )
+
+    def setUp(self):
+        self.client.force_authenticate(user=self.supervisor)
+
+    def test_sites_memberships_and_switch_update_auth_context(self):
+        memberships_response = self.client.get(reverse("current-user-memberships"))
+        self.assertEqual(memberships_response.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(memberships_response.data["memberships"]), 3)
+
+        switch_response = self.client.post(
+            reverse("site-switch"),
+            {"membership_id": self.pending_supervisor_membership.id},
+            format="json",
+        )
+        self.assertEqual(switch_response.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            switch_response.data["active_membership"]["site"]["site_code"],
+            self.pending_site.site_code,
+        )
+        self.supervisor.refresh_from_db()
+        self.assertEqual(self.supervisor.active_membership_id, self.pending_supervisor_membership.id)
+
+    def test_dashboard_team_and_invitation_payloads(self):
+        dashboard_response = self.client.get(reverse("supervisor-dashboard"))
+        self.assertEqual(dashboard_response.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            dashboard_response.data["active_site"]["site_code"],
+            self.active_site.site_code,
+        )
+        self.assertEqual(dashboard_response.data["snapshot"]["team_members"], 3)
+
+        team_response = self.client.get(reverse("current-site-team"))
+        self.assertEqual(team_response.status_code, status.HTTP_200_OK)
+        self.assertEqual(team_response.data["summary"]["field_staff"], 1)
+        self.assertEqual(len(team_response.data["members"]), 3)
+
+        invitations_response = self.client.get(reverse("current-site-invitations"))
+        self.assertEqual(invitations_response.status_code, status.HTTP_200_OK)
+        self.assertEqual(invitations_response.data["summary"]["pending"], 1)
+
+    def test_team_member_patch_updates_role_and_notes(self):
+        response = self.client.patch(
+            reverse("current-site-team-detail", args=[self.field_membership.id]),
+            {
+                "role": Role.Name.EXPERT_ARCHAEOLOGIST,
+                "summary": "Updated member summary",
+                "responsibilities_notes": "Updated responsibilities",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.field_membership.refresh_from_db()
+        self.assertEqual(self.field_membership.role, self.role_expert)
+        self.assertEqual(self.field_membership.summary, "Updated member summary")
+        self.assertEqual(
+            response.data["membership"]["role"],
+            Role.Name.EXPERT_ARCHAEOLOGIST,
+        )
+
+    def test_units_detail_and_assignment_mutations(self):
+        units_response = self.client.get(reverse("current-site-units"))
+        self.assertEqual(units_response.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(units_response.data["units"]), 1)
+
+        detail_response = self.client.get(
+            reverse("current-site-unit-detail", args=[self.unit.id])
+        )
+        self.assertEqual(detail_response.status_code, status.HTTP_200_OK)
+        self.assertEqual(detail_response.data["unit"]["fragment_count"], 1)
+
+        assign_response = self.client.post(
+            reverse("current-site-unit-assign-members", args=[self.unit.id]),
+            {"membership_ids": [self.field_membership.id, self.expert_membership.id]},
+            format="json",
+        )
+        self.assertEqual(assign_response.status_code, status.HTTP_200_OK)
+        self.assertEqual(assign_response.data["unit"]["assigned_member_count"], 2)
+
+        patch_response = self.client.patch(
+            reverse("current-site-unit-detail", args=[self.unit.id]),
+            {
+                "status": WorkUnit.Status.IN_REVIEW,
+                "title": "Updated Unit Title",
+                "sector": "Updated Sector",
+                "trench": "B2",
+                "layer": "L4",
+                "context_code": "CTX-404",
+                "qr_value": "qr:sup:b2:ctx404",
+            },
+            format="json",
+        )
+        self.assertEqual(patch_response.status_code, status.HTTP_200_OK)
+        self.unit.refresh_from_db()
+        self.assertEqual(self.unit.status, WorkUnit.Status.IN_REVIEW)
+        self.assertEqual(self.unit.title, "Updated Unit Title")
+        self.assertEqual(self.unit.sector, "Updated Sector")
+        self.assertEqual(self.unit.trench, "B2")
+        self.assertEqual(self.unit.layer, "L4")
+        self.assertEqual(self.unit.context_code, "CTX-404")
+        self.assertEqual(self.unit.qr_value, "qr:sup:b2:ctx404")
+
+        unassign_response = self.client.post(
+            reverse("current-site-unit-unassign-member", args=[self.unit.id]),
+            {"membership_id": self.field_membership.id},
+            format="json",
+        )
+        self.assertEqual(unassign_response.status_code, status.HTTP_200_OK)
+
+    def test_settings_permit_upload_and_renewal_request(self):
+        settings_response = self.client.get(reverse("current-site-settings"))
+        self.assertEqual(settings_response.status_code, status.HTTP_200_OK)
+        self.assertEqual(settings_response.data["site"]["site_code"], self.active_site.site_code)
+
+        upload_response = self.client.post(
+            reverse("current-site-permit-upload"),
+            {
+                "permit_number": "PRM-SUP-UPDATED",
+                "permit_start_date": date.today().isoformat(),
+                "permit_end_date": (date.today() + timedelta(days=180)).isoformat(),
+                "permit_file": SimpleUploadedFile(
+                    "updated-permit.pdf",
+                    b"fake-pdf-content",
+                    content_type="application/pdf",
+                ),
+            },
+        )
+        self.assertEqual(upload_response.status_code, status.HTTP_200_OK)
+        self.active_site.refresh_from_db()
+        self.assertEqual(self.active_site.permit_number, "PRM-SUP-UPDATED")
+
+        renewal_response = self.client.post(
+            reverse("current-site-permit-renew-request"),
+            {"note": "Renewal requested for late season activity."},
+            format="json",
+        )
+        self.assertEqual(renewal_response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(
+            renewal_response.data["renewal_request"]["status"],
+            "PENDING",
+        )
+
+    def test_renewal_request_supporting_file_upload_uses_site_code_path(self):
+        renewal_response = self.client.post(
+            reverse("current-site-permit-renew-request"),
+            {
+                "note": "Renewal requested with supporting permit context.",
+                "supporting_file": SimpleUploadedFile(
+                    "blank.pdf",
+                    b"fake-pdf-content",
+                    content_type="application/pdf",
+                ),
+            },
+        )
+
+        self.assertEqual(renewal_response.status_code, status.HTTP_201_CREATED)
+        self.assertIn(
+            f"permits/{self.active_site.site_code}/",
+            renewal_response.data["renewal_request"]["supporting_file_url"],
+        )
+
+    def test_rejected_site_cannot_request_permit_renewal(self):
+        self.supervisor.active_membership = self.rejected_supervisor_membership
+        self.supervisor.save(update_fields=("active_membership", "updated_at"))
+        self.client.force_authenticate(user=self.supervisor)
+
+        settings_response = self.client.get(reverse("current-site-settings"))
+        self.assertEqual(settings_response.status_code, status.HTTP_200_OK)
+        self.assertFalse(
+            settings_response.data["permissions"]["can_request_permit_renewal"]
+        )
+
+        renewal_response = self.client.post(
+            reverse("current-site-permit-renew-request"),
+            {"note": "Rejected sites should not accept renewal requests."},
+            format="json",
+        )
+        self.assertEqual(renewal_response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("approved", str(renewal_response.data["site"]))
+
+    def test_change_password_endpoint_updates_user_password(self):
+        response = self.client.post(
+            reverse("auth-change-password"),
+            {
+                "current_password": "testpass123",
+                "new_password": "updatedpass123",
+                "confirm_password": "updatedpass123",
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.supervisor.refresh_from_db()
+        self.assertTrue(self.supervisor.check_password("updatedpass123"))
+
+
+class RichSeedCommandTests(APITestCase):
+    def test_seed_rich_demo_data_creates_expected_counts(self):
+        call_command("seed_rich_demo_data", reset=True, stdout=StringIO())
+
+        self.assertEqual(User.objects.filter(is_superuser=False).count(), 15)
+        self.assertEqual(
+            User.objects.filter(site_memberships__role__name=Role.Name.SUPERVISOR)
+            .distinct()
+            .count(),
+            3,
+        )
+        self.assertEqual(
+            User.objects.filter(site_memberships__role__name=Role.Name.FIELD_STAFF)
+            .distinct()
+            .count(),
+            8,
+        )
+        self.assertEqual(
+            User.objects.filter(
+                site_memberships__role__name=Role.Name.EXPERT_ARCHAEOLOGIST
+            )
+            .distinct()
+            .count(),
+            4,
+        )
+        self.assertEqual(ExcavationSite.objects.count(), 4)
+        self.assertEqual(WorkUnit.objects.count(), 20)
+        self.assertEqual(SiteInvitation.objects.count(), 8)

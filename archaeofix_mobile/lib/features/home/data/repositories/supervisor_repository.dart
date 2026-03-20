@@ -1,0 +1,137 @@
+import 'package:file_picker/file_picker.dart';
+
+import '../../../auth/data/models/user_model.dart';
+import '../models/supervisor_models.dart';
+import '../services/supervisor_service.dart';
+
+class SupervisorRepository {
+  SupervisorRepository({required SupervisorService supervisorService})
+    : _supervisorService = supervisorService;
+
+  final SupervisorService _supervisorService;
+
+  Future<SupervisorDashboardData> fetchDashboard() {
+    return _supervisorService.fetchDashboard();
+  }
+
+  Future<SupervisorMembershipDirectory> fetchMemberships() {
+    return _supervisorService.fetchMemberships();
+  }
+
+  Future<User> switchSite(int membershipId) {
+    return _supervisorService.switchSite(membershipId);
+  }
+
+  Future<TeamDirectoryData> fetchTeam() {
+    return _supervisorService.fetchTeam();
+  }
+
+  Future<InvitationDirectoryData> fetchInvitations() {
+    return _supervisorService.fetchInvitations();
+  }
+
+  Future<SiteInvitationSummary> createInvitation({
+    required String email,
+    required String role,
+    String? message,
+  }) {
+    return _supervisorService.createInvitation(
+      email: email,
+      role: role,
+      message: message,
+    );
+  }
+
+  Future<TeamMemberSummary> fetchTeamMemberDetail(int membershipId) {
+    return _supervisorService.fetchTeamMemberDetail(membershipId);
+  }
+
+  Future<TeamMemberSummary> updateTeamMember(
+    int membershipId, {
+    String? role,
+    String? assignmentLabel,
+    String? summary,
+    String? responsibilitiesNotes,
+  }) {
+    return _supervisorService.updateTeamMember(
+      membershipId,
+      role: role,
+      assignmentLabel: assignmentLabel,
+      summary: summary,
+      responsibilitiesNotes: responsibilitiesNotes,
+    );
+  }
+
+  Future<UnitDirectoryData> fetchUnits() {
+    return _supervisorService.fetchUnits();
+  }
+
+  Future<UnitDetailData> fetchUnitDetail(int unitId) {
+    return _supervisorService.fetchUnitDetail(unitId);
+  }
+
+  Future<UnitDetailData> updateUnit(
+    int unitId, {
+    String? unitCode,
+    String? sector,
+    String? trench,
+    String? layer,
+    String? contextCode,
+    String? qrValue,
+    String? title,
+    String? description,
+    String? status,
+  }) {
+    return _supervisorService.updateUnit(
+      unitId,
+      unitCode: unitCode,
+      sector: sector,
+      trench: trench,
+      layer: layer,
+      contextCode: contextCode,
+      qrValue: qrValue,
+      title: title,
+      description: description,
+      status: status,
+    );
+  }
+
+  Future<UnitDetailData> assignUnitMembers(
+    int unitId,
+    List<int> membershipIds,
+  ) {
+    return _supervisorService.assignUnitMembers(unitId, membershipIds);
+  }
+
+  Future<UnitDetailData> unassignUnitMember(int unitId, int membershipId) {
+    return _supervisorService.unassignUnitMember(unitId, membershipId);
+  }
+
+  Future<SiteSettingsData> fetchSettings() {
+    return _supervisorService.fetchSettings();
+  }
+
+  Future<SiteSettingsData> uploadPermit({
+    required String permitNumber,
+    required DateTime permitStartDate,
+    required DateTime permitEndDate,
+    required PlatformFile file,
+  }) {
+    return _supervisorService.uploadPermit(
+      permitNumber: permitNumber,
+      permitStartDate: permitStartDate,
+      permitEndDate: permitEndDate,
+      file: file,
+    );
+  }
+
+  Future<PermitRenewalMutationResult> requestPermitRenewal({
+    required String note,
+    PlatformFile? supportingFile,
+  }) {
+    return _supervisorService.requestPermitRenewal(
+      note: note,
+      supportingFile: supportingFile,
+    );
+  }
+}

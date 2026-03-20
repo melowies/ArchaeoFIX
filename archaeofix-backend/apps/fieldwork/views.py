@@ -94,6 +94,7 @@ class WorkUnitViewSet(viewsets.ModelViewSet):
     filter_backends = (SearchFilter, OrderingFilter)
     search_fields = (
         "unit_code",
+        "title",
         "qr_value",
         "sector",
         "trench",
@@ -102,13 +103,14 @@ class WorkUnitViewSet(viewsets.ModelViewSet):
         "site__site_code",
         "team__name",
     )
-    ordering_fields = ("unit_code", "created_at", "updated_at")
+    ordering_fields = ("unit_code", "title", "status", "created_at", "updated_at")
 
     def get_queryset(self):
         queryset = WorkUnit.objects.select_related("site", "team")
         site_id = self.request.query_params.get("site")
         team_id = self.request.query_params.get("team")
         is_active = self.request.query_params.get("is_active")
+        status_value = self.request.query_params.get("status")
 
         if site_id:
             queryset = queryset.filter(site_id=site_id)
@@ -116,6 +118,8 @@ class WorkUnitViewSet(viewsets.ModelViewSet):
             queryset = queryset.filter(team_id=team_id)
         if is_active is not None:
             queryset = queryset.filter(is_active=is_active.lower() == "true")
+        if status_value:
+            queryset = queryset.filter(status=status_value)
 
         return queryset
 

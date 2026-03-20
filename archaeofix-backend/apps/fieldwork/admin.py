@@ -5,7 +5,14 @@ from django.utils.html import format_html
 
 from apps.accounts.models import SiteMembership
 
-from .models import ExcavationSite, FindSpot, Team, WorkUnit, WorkUnitAssignment
+from .models import (
+    ExcavationSite,
+    FindSpot,
+    PermitRenewalRequest,
+    Team,
+    WorkUnit,
+    WorkUnitAssignment,
+)
 from .services import get_effective_site_status
 
 
@@ -409,3 +416,48 @@ class FindSpotAdmin(admin.ModelAdmin):
     list_filter = ("site", "input_method")
     search_fields = ("site__site_code", "work_unit__unit_code", "qr_value", "manual_description")
     autocomplete_fields = ("site", "work_unit")
+
+
+@admin.register(PermitRenewalRequest)
+class PermitRenewalRequestAdmin(admin.ModelAdmin):
+    list_display = (
+        "id",
+        "site",
+        "requested_by",
+        "status",
+        "supporting_file_link",
+        "created_at",
+    )
+    list_filter = ("status", "site", ("created_at", admin.DateFieldListFilter))
+    search_fields = (
+        "site__site_code",
+        "site__name",
+        "requested_by__email",
+        "requested_by__full_name",
+        "note",
+    )
+    ordering = ("-created_at", "site__site_code")
+    list_select_related = ("site", "requested_by")
+    autocomplete_fields = ("site", "requested_by")
+    readonly_fields = ("supporting_file_link", "created_at", "updated_at")
+    fieldsets = (
+        ("Request", {"fields": ("site", "requested_by", "status")}),
+        ("Details", {"fields": ("note", "supporting_file", "supporting_file_link")}),
+        (
+            "Metadata",
+            {
+                "classes": ("collapse",),
+                "fields": ("created_at", "updated_at"),
+            },
+        ),
+    )
+
+    @admin.display(description="Supporting File")
+    def supporting_file_link(self, obj):
+        if not obj.supporting_file:
+            return "-"
+        return format_html(
+            '<a href="{}" target="_blank" rel="noopener noreferrer">{}</a>',
+            obj.supporting_file.url,
+            obj.supporting_file.name,
+        )

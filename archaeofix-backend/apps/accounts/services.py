@@ -23,7 +23,7 @@ def get_active_membership_for_user(user):
     if not getattr(user, "is_authenticated", False) or not getattr(user, "pk", None):
         return None
 
-    return (
+    memberships = (
         SiteMembership.objects.filter(user=user, is_active=True)
         .select_related("role", "site")
         .annotate(
@@ -34,8 +34,47 @@ def get_active_membership_for_user(user):
             )
         )
         .order_by("-context_activated_at", "-assigned_at", "-pk")
-        .first()
     )
+
+    if getattr(user, "active_membership_id", None):
+        explicit_membership = memberships.filter(pk=user.active_membership_id).first()
+        if explicit_membership is not None:
+            return explicit_membership
+
+    return memberships.first()
+
+
+def get_memberships_for_user(user):
+    if not getattr(user, "is_authenticated", False) or not getattr(user, "pk", None):
+        return SiteMembership.objects.none()
+
+    return (
+        SiteMembership.objects.filter(user=user)
+        .select_related("role", "site", "invited_by")
+        .annotate(
+            context_activated_at=Coalesce(
+                "activated_at",
+                "assigned_at",
+                output_field=DateTimeField(),
+            )
+        )
+        .order_by("-is_active", "-context_activated_at", "-assigned_at", "-pk")
+    )
+
+
+def switch_active_membership(user, membership):
+    if not getattr(user, "is_authenticated", False) or not getattr(user, "pk", None):
+        raise PermissionDenied("Authentication is required to switch sites.")
+
+    if membership.user_id != user.id:
+        raise PermissionDenied("You can only switch to your own site memberships.")
+
+    if not membership.is_active:
+        raise ValidationError({"membership_id": "Only active memberships can be selected."})
+
+    user.active_membership = membership
+    user.save(update_fields=("active_membership", "updated_at"))
+    return membership
 
 
 def get_invitable_role(role_name):
@@ -215,6 +254,9 @@ def accept_site_invitation(accepted_by, token):
         invitation.save(
             update_fields=("status", "accepted_at", "accepted_by", "updated_at")
         )
+
+        accepted_by.active_membership = membership
+        accepted_by.save(update_fields=("active_membership", "updated_at"))
 
     membership.refresh_from_db()
     invitation.refresh_from_db()

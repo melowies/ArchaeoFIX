@@ -2,6 +2,7 @@ from django.urls import path
 from rest_framework.routers import DefaultRouter
 
 from .views import (
+    ChangePasswordView,
     CurrentUserView,
     CustomTokenObtainPairView,
     CustomTokenRefreshView,
@@ -21,4 +22,5 @@ urlpatterns = [
     path("login/", CustomTokenObtainPairView.as_view(), name="auth-login"),
     path("refresh/", CustomTokenRefreshView.as_view(), name="auth-token-refresh"),
     path("me/", CurrentUserView.as_view(), name="auth-me"),
+    path("change-password/", ChangePasswordView.as_view(), name="auth-change-password"),
 ] + router.urls

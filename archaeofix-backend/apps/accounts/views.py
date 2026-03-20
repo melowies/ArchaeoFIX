@@ -12,7 +12,9 @@ from apps.common.permissions import IsAuthenticatedReadOnlyOrReferenceManager
 from .models import Role, SiteInvitation, SiteMembership
 from .serializers import (
     AuthSessionSerializer,
+    ChangePasswordSerializer,
     CustomTokenObtainPairSerializer,
+    CustomTokenRefreshSerializer,
     RoleSerializer,
     SignUpSerializer,
     SiteInvitationAcceptSerializer,
@@ -33,6 +35,7 @@ class CustomTokenObtainPairView(TokenObtainPairView):
 
 class CustomTokenRefreshView(TokenRefreshView):
     permission_classes = [AllowAny]
+    serializer_class = CustomTokenRefreshSerializer
 
 
 class SignUpView(APIView):
@@ -51,6 +54,19 @@ class CurrentUserView(APIView):
 
     def get(self, request, *args, **kwargs):
         return Response(AuthSessionSerializer(request.user).data)
+
+
+class ChangePasswordView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, *args, **kwargs):
+        serializer = ChangePasswordSerializer(
+            data=request.data,
+            context={"request": request},
+        )
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response({"detail": "Password updated successfully."})
 
 
 class RoleViewSet(viewsets.ModelViewSet):

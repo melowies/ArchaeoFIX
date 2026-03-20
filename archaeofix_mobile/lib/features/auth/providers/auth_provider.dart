@@ -23,6 +23,13 @@ class AuthProvider extends ChangeNotifier {
   bool get isBusy =>
       _status == AuthStatus.initializing || _status == AuthStatus.loading;
 
+  void updateCurrentUser(User user) {
+    _currentUser = user;
+    _status = AuthStatus.authenticated;
+    _errorMessage = null;
+    notifyListeners();
+  }
+
   Future<void> bootstrap() async {
     _status = AuthStatus.initializing;
     notifyListeners();
@@ -81,7 +88,10 @@ class AuthProvider extends ChangeNotifier {
         password: password,
       );
 
-      _currentUser = await _authRepository.login(email: email, password: password);
+      _currentUser = await _authRepository.login(
+        email: email,
+        password: password,
+      );
       _status = AuthStatus.authenticated;
       notifyListeners();
       return true;
@@ -103,6 +113,49 @@ class AuthProvider extends ChangeNotifier {
     _status = AuthStatus.unauthenticated;
     _errorMessage = null;
     notifyListeners();
+  }
+
+  Future<void> refreshCurrentUser() async {
+    if (_status != AuthStatus.authenticated) {
+      return;
+    }
+
+    try {
+      _currentUser = await _authRepository.refreshCurrentUser();
+      _errorMessage = null;
+      notifyListeners();
+    } catch (error) {
+      _errorMessage = ApiErrorParser.fromException(
+        error,
+        fallbackMessage: 'Unable to refresh the current session.',
+      );
+      notifyListeners();
+    }
+  }
+
+  Future<bool> changePassword({
+    required String currentPassword,
+    required String newPassword,
+    required String confirmPassword,
+  }) async {
+    _errorMessage = null;
+    notifyListeners();
+
+    try {
+      await _authRepository.changePassword(
+        currentPassword: currentPassword,
+        newPassword: newPassword,
+        confirmPassword: confirmPassword,
+      );
+      return true;
+    } catch (error) {
+      _errorMessage = ApiErrorParser.fromException(
+        error,
+        fallbackMessage: 'Unable to update your password right now.',
+      );
+      notifyListeners();
+      return false;
+    }
   }
 
   void clearError() {

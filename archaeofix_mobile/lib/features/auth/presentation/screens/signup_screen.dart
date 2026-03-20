@@ -37,7 +37,10 @@ class _SignUpScreenState extends State<SignUpScreen> {
   }
 
   String? _confirmPasswordValidator(String? value) {
-    final requiredMessage = Validators.requiredField(value, label: 'Confirm password');
+    final requiredMessage = Validators.requiredField(
+      value,
+      label: 'Confirm password',
+    );
     if (requiredMessage != null) {
       return requiredMessage;
     }
@@ -74,7 +77,9 @@ class _SignUpScreenState extends State<SignUpScreen> {
 
     final message = authProvider.errorMessage;
     if (message != null && message.isNotEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(message)));
     }
   }
 

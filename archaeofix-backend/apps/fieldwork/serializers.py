@@ -1,7 +1,14 @@
 from django.utils import timezone
 from rest_framework import serializers
 
-from .models import ExcavationSite, FindSpot, Team, WorkUnit, WorkUnitAssignment
+from .models import (
+    ExcavationSite,
+    FindSpot,
+    PermitRenewalRequest,
+    Team,
+    WorkUnit,
+    WorkUnitAssignment,
+)
 from .services import get_effective_site_status, is_site_permit_expiring_soon
 
 
@@ -114,12 +121,14 @@ class WorkUnitSerializer(serializers.ModelSerializer):
             "team",
             "team_name",
             "unit_code",
+            "title",
             "sector",
             "trench",
             "layer",
             "context_code",
             "qr_value",
             "description",
+            "status",
             "is_active",
             "created_at",
             "updated_at",
@@ -225,3 +234,24 @@ class FindSpotSerializer(serializers.ModelSerializer):
             )
 
         return attrs
+
+
+class PermitRenewalRequestSerializer(serializers.ModelSerializer):
+    site_code = serializers.CharField(source="site.site_code", read_only=True)
+    requested_by_email = serializers.EmailField(source="requested_by.email", read_only=True)
+
+    class Meta:
+        model = PermitRenewalRequest
+        fields = (
+            "id",
+            "site",
+            "site_code",
+            "requested_by",
+            "requested_by_email",
+            "note",
+            "supporting_file",
+            "status",
+            "created_at",
+            "updated_at",
+        )
+        read_only_fields = ("requested_by",)

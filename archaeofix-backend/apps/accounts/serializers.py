@@ -1,5 +1,9 @@
 from rest_framework import serializers
-from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
+from rest_framework_simplejwt.exceptions import InvalidToken
+from rest_framework_simplejwt.serializers import (
+    TokenObtainPairSerializer,
+    TokenRefreshSerializer,
+)
 
 from apps.fieldwork.models import ExcavationSite, Team
 from apps.fieldwork.services import get_effective_site_status
@@ -9,6 +13,7 @@ from .services import (
     accept_site_invitation,
     create_site_invitation,
     get_active_membership_for_user,
+    get_memberships_for_user,
     update_site_membership_role,
 )
 
@@ -52,6 +57,9 @@ class SiteMembershipSerializer(serializers.ModelSerializer):
             "assigned_at",
             "activated_at",
             "deactivated_at",
+            "assignment_label",
+            "summary",
+            "responsibilities_notes",
             "created_at",
             "updated_at",
         )
@@ -112,6 +120,10 @@ class ActiveMembershipSerializer(serializers.ModelSerializer):
             "role",
             "site",
             "is_supervisor",
+            "is_active",
+            "assignment_label",
+            "summary",
+            "responsibilities_notes",
         )
 
     def get_is_supervisor(self, obj):
@@ -237,11 +249,65 @@ class SiteInvitationAcceptanceResultSerializer(serializers.Serializer):
     membership = SiteMembershipActivationSerializer(read_only=True)
 
 
+class PermitContextSerializer(serializers.Serializer):
+    permit_number = serializers.CharField(allow_blank=True)
+    permit_start_date = serializers.DateField(allow_null=True)
+    permit_end_date = serializers.DateField(allow_null=True)
+    status = serializers.CharField()
+    is_permit_expiring_soon = serializers.BooleanField()
+
+
+class MembershipListSerializer(serializers.ModelSerializer):
+    role = serializers.CharField(source="role.name", read_only=True)
+    site = ActiveMembershipSiteSerializer(read_only=True)
+    is_supervisor = serializers.SerializerMethodField()
+
+    class Meta:
+        model = SiteMembership
+        fields = (
+            "id",
+            "role",
+            "site",
+            "is_supervisor",
+            "is_active",
+            "assignment_label",
+            "summary",
+            "responsibilities_notes",
+            "assigned_at",
+            "activated_at",
+            "deactivated_at",
+        )
+
+    def get_is_supervisor(self, obj):
+        return obj.role.name == Role.Name.SUPERVISOR
+
+
 class AuthSessionSerializer(serializers.Serializer):
     def to_representation(self, user):
         active_membership = self.context.get("active_membership", _UNSET)
         if active_membership is _UNSET:
             active_membership = get_active_membership_for_user(user)
+
+        memberships = self.context.get("memberships", _UNSET)
+        if memberships is _UNSET:
+            memberships = list(get_memberships_for_user(user))
+
+        permit_context = None
+        active_site_summary = None
+        current_role = None
+        if active_membership is not None:
+            site = active_membership.site
+            current_role = active_membership.role.name
+            active_site_summary = ActiveMembershipSiteSerializer(site).data
+            permit_context = PermitContextSerializer(
+                {
+                    "permit_number": site.permit_number,
+                    "permit_start_date": site.permit_start_date,
+                    "permit_end_date": site.permit_end_date,
+                    "status": get_effective_site_status(site),
+                    "is_permit_expiring_soon": site.is_permit_expiring_soon,
+                }
+            ).data
 
         return {
             "user": AuthUserSerializer(user).data,
@@ -250,6 +316,10 @@ class AuthSessionSerializer(serializers.Serializer):
                 if active_membership is not None
                 else None
             ),
+            "current_role": current_role,
+            "active_site_summary": active_site_summary,
+            "permit_context": permit_context,
+            "memberships": MembershipListSerializer(memberships, many=True).data,
         }
 
 
@@ -313,6 +383,14 @@ class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
         return data
 
 
+class CustomTokenRefreshSerializer(TokenRefreshSerializer):
+    def validate(self, attrs):
+        try:
+            return super().validate(attrs)
+        except User.DoesNotExist as exc:
+            raise InvalidToken("Token is invalid or expired.") from exc
+
+
 class SiteMembershipRoleUpdateSerializer(serializers.Serializer):
     role = serializers.ChoiceField(choices=(
         Role.Name.FIELD_STAFF,
@@ -327,3 +405,31 @@ class SiteMembershipRoleUpdateSerializer(serializers.Serializer):
             membership=membership,
             role_name=validated_data["role"],
         )
+
+
+class ChangePasswordSerializer(serializers.Serializer):
+    current_password = serializers.CharField(write_only=True)
+    new_password = serializers.CharField(min_length=8, write_only=True)
+    confirm_password = serializers.CharField(write_only=True)
+
+    def validate(self, attrs):
+        user = self.context["request"].user
+        if not user.check_password(attrs["current_password"]):
+            raise serializers.ValidationError(
+                {"current_password": "Current password is incorrect."}
+            )
+        if attrs["new_password"] != attrs["confirm_password"]:
+            raise serializers.ValidationError(
+                {"confirm_password": "Passwords do not match."}
+            )
+        if attrs["new_password"] == attrs["current_password"]:
+            raise serializers.ValidationError(
+                {"new_password": "New password must be different from the current password."}
+            )
+        return attrs
+
+    def save(self, **kwargs):
+        user = self.context["request"].user
+        user.set_password(self.validated_data["new_password"])
+        user.save(update_fields=("password", "updated_at"))
+        return user

@@ -8,7 +8,7 @@ from django.utils import timezone
 
 from apps.accounts.models import Role, SiteMembership, User
 
-from .models import ExcavationSite, Team, WorkUnit, WorkUnitAssignment
+from .models import ExcavationSite, PermitRenewalRequest, Team, WorkUnit, WorkUnitAssignment
 from .services import get_effective_site_status, is_site_permit_expiring_soon
 
 
@@ -438,6 +438,12 @@ class FieldworkAdminTests(TestCase):
             assignment_role=WorkUnitAssignment.AssignmentRole.FIELD_STAFF,
             is_active=True,
         )
+        cls.renewal_request = PermitRenewalRequest.objects.create(
+            site=cls.site,
+            requested_by=cls.supervisor,
+            note="Permit renewal requested for continued excavation coverage.",
+            supporting_file="permits/admin-site/renewal-note.pdf",
+        )
 
     def setUp(self):
         self.client = Client()
@@ -512,6 +518,21 @@ class FieldworkAdminTests(TestCase):
         self.assertContains(team_response, self.team.name)
         self.assertContains(work_unit_response, self.work_unit.unit_code)
         self.assertContains(assignment_response, self.worker.email)
+
+    def test_renewal_request_admin_pages_load(self):
+        changelist_response = self.client.get(
+            reverse("admin:fieldwork_permitrenewalrequest_changelist")
+        )
+        change_response = self.client.get(
+            reverse("admin:fieldwork_permitrenewalrequest_change", args=[self.renewal_request.pk])
+        )
+
+        self.assertEqual(changelist_response.status_code, 200)
+        self.assertEqual(change_response.status_code, 200)
+        self.assertContains(changelist_response, self.site.site_code)
+        self.assertContains(changelist_response, self.supervisor.email)
+        self.assertContains(change_response, "renewal-note.pdf")
+        self.assertContains(change_response, self.renewal_request.note)
 
     def test_assignment_fails_for_inactive_membership(self):
         SiteMembership.objects.create(

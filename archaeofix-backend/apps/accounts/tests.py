@@ -526,8 +526,27 @@ class AuthContextResponseTests(APITestCase):
             {
                 "user": login_response.data["user"],
                 "active_membership": login_response.data["active_membership"],
+                "current_role": login_response.data["current_role"],
+                "active_site_summary": login_response.data["active_site_summary"],
+                "permit_context": login_response.data["permit_context"],
+                "memberships": login_response.data["memberships"],
             },
         )
+
+    def test_refresh_returns_401_when_token_user_no_longer_exists(self):
+        login_response = self._login(self.supervisor.email)
+        refresh_token = login_response.data["refresh"]
+
+        self.supervisor.delete()
+
+        refresh_response = self.client.post(
+            reverse("auth-token-refresh"),
+            {"refresh": refresh_token},
+            format="json",
+        )
+
+        self.assertEqual(refresh_response.status_code, status.HTTP_401_UNAUTHORIZED)
+        self.assertEqual(refresh_response.data["code"], "token_not_valid")
 
 
 class SupervisorInvitationWorkflowTests(APITestCase):

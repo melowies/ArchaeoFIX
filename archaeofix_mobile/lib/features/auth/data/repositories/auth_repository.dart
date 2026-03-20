@@ -73,6 +73,22 @@ class AuthRepository {
     return tokens;
   }
 
+  Future<User> refreshCurrentUser() {
+    return _authService.getCurrentUser();
+  }
+
+  Future<void> changePassword({
+    required String currentPassword,
+    required String newPassword,
+    required String confirmPassword,
+  }) {
+    return _authService.changePassword(
+      currentPassword: currentPassword,
+      newPassword: newPassword,
+      confirmPassword: confirmPassword,
+    );
+  }
+
   Future<void> logout() async {
     await _tokenStorage.clear();
   }

@@ -10,7 +10,11 @@ from apps.common.models import BaseModel
 
 def permit_upload_to(instance, filename):
     extension = Path(filename).suffix.lower()
-    site_code = instance.site_code or "site"
+    site_code = (
+        getattr(instance, "site_code", None)
+        or getattr(getattr(instance, "site", None), "site_code", None)
+        or "site"
+    )
     return f"permits/{site_code}/{uuid.uuid4()}{extension}"
 
 
@@ -112,6 +116,11 @@ class Team(BaseModel):
 
 
 class WorkUnit(BaseModel):
+    class Status(models.TextChoices):
+        ACTIVE = "ACTIVE", "Active"
+        IN_REVIEW = "IN_REVIEW", "In Review"
+        ARCHIVED = "ARCHIVED", "Archived"
+
     site = models.ForeignKey(
         ExcavationSite,
         related_name="work_units",
@@ -123,12 +132,19 @@ class WorkUnit(BaseModel):
         on_delete=models.PROTECT,
     )
     unit_code = models.CharField(max_length=120, unique=True)
+    title = models.CharField(max_length=200, blank=True, default="")
     sector = models.CharField(max_length=100)
     trench = models.CharField(max_length=100)
     layer = models.CharField(max_length=100)
     context_code = models.CharField(max_length=100)
     qr_value = models.CharField(max_length=255, unique=True)
     description = models.TextField(blank=True)
+    status = models.CharField(
+        max_length=20,
+        choices=Status.choices,
+        default=Status.ACTIVE,
+        db_index=True,
+    )
     is_active = models.BooleanField(default=True)
 
     class Meta:
@@ -138,8 +154,40 @@ class WorkUnit(BaseModel):
         if self.team_id and self.site_id and self.team.site_id != self.site_id:
             raise ValidationError("Selected team must belong to the same site as the work unit.")
 
+    def save(self, *args, **kwargs):
+        self.is_active = self.status == self.Status.ACTIVE
+        return super().save(*args, **kwargs)
+
+
+class PermitRenewalRequest(BaseModel):
+    class Status(models.TextChoices):
+        PENDING = "PENDING", "Pending"
+        REVIEWED = "REVIEWED", "Reviewed"
+
+    site = models.ForeignKey(
+        ExcavationSite,
+        related_name="permit_renewal_requests",
+        on_delete=models.CASCADE,
+    )
+    requested_by = models.ForeignKey(
+        "accounts.User",
+        related_name="permit_renewal_requests",
+        on_delete=models.PROTECT,
+    )
+    note = models.TextField()
+    supporting_file = models.FileField(upload_to=permit_upload_to, null=True, blank=True)
+    status = models.CharField(
+        max_length=20,
+        choices=Status.choices,
+        default=Status.PENDING,
+        db_index=True,
+    )
+
+    class Meta:
+        ordering = ("-created_at", "site__name")
+
     def __str__(self):
-        return self.unit_code
+        return f"{self.site.site_code} renewal request #{self.pk}"
 
 
 class WorkUnitAssignment(BaseModel):
