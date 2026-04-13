@@ -48,6 +48,18 @@ class AuthService {
     return User.fromJson(Map<String, dynamic>.from(response.data as Map));
   }
 
+  Future<User> updateProfile({required String fullName}) async {
+    final response = await _dio.patch(
+      ApiEndpoints.me,
+      data: {'full_name': fullName},
+    );
+    return User.fromJson(Map<String, dynamic>.from(response.data as Map));
+  }
+
+  Future<void> requestPasswordReset({required String email}) async {
+    await _dio.post(ApiEndpoints.forgotPassword, data: {'email': email});
+  }
+
   Future<void> changePassword({
     required String currentPassword,
     required String newPassword,

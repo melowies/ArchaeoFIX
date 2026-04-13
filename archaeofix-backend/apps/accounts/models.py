@@ -57,14 +57,27 @@ class User(AbstractBaseUser, PermissionsMixin, BaseModel):
         return self.is_superuser
 
     @property
+    def active_site_membership(self):
+        from .services import get_active_membership_for_user
+
+        return get_active_membership_for_user(self)
+
+    @property
+    def active_role_name(self):
+        membership = self.active_site_membership
+        if membership is None:
+            return None
+        return membership.role.name
+
+    @property
     def can_manage_reference_data(self):
         if self.is_superuser:
             return True
 
-        return self.site_memberships.filter(
-            is_active=True,
-            role__name__in=(Role.Name.EXPERT_ARCHAEOLOGIST, Role.Name.SUPERVISOR),
-        ).exists()
+        return self.active_role_name in (
+            Role.Name.EXPERT_ARCHAEOLOGIST,
+            Role.Name.SUPERVISOR,
+        )
 
 
 class SiteMembership(BaseModel):

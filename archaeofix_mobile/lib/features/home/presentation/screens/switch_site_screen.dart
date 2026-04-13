@@ -5,6 +5,8 @@ import 'package:provider/provider.dart';
 
 import '../../../../app/router/app_routes.dart';
 import '../../../auth/providers/auth_provider.dart';
+import '../../../expert_review/providers/expert_review_provider.dart';
+import '../../../field_staff/providers/field_staff_provider.dart';
 import '../../data/models/supervisor_models.dart';
 import '../../data/repositories/supervisor_repository.dart';
 import '../widgets/supervisor_ui.dart';
@@ -19,6 +21,7 @@ class SwitchSitePage extends StatefulWidget {
 class _SwitchSitePageState extends State<SwitchSitePage> {
   late Future<SupervisorMembershipDirectory> _future;
   int? _selectedMembershipId;
+  SupervisorMembershipDirectory? _latestDirectory;
   bool _isSubmitting = false;
 
   @override
@@ -29,8 +32,58 @@ class _SwitchSitePageState extends State<SwitchSitePage> {
 
   Future<SupervisorMembershipDirectory> _load() async {
     final data = await context.read<SupervisorRepository>().fetchMemberships();
-    _selectedMembershipId ??= data.activeMembershipId;
+    _latestDirectory = data;
+    _selectedMembershipId = _resolveSelectedMembershipId(
+      data,
+      preferredMembershipId: _selectedMembershipId,
+    );
     return data;
+  }
+
+  int? _resolveSelectedMembershipId(
+    SupervisorMembershipDirectory data, {
+    int? preferredMembershipId,
+  }) {
+    if (preferredMembershipId != null) {
+      for (final membership in data.memberships) {
+        if (membership.id == preferredMembershipId && membership.canSwitchTo) {
+          return membership.id;
+        }
+      }
+    }
+
+    if (data.activeMembershipId != null) {
+      for (final membership in data.memberships) {
+        if (membership.id == data.activeMembershipId &&
+            membership.canSwitchTo) {
+          return membership.id;
+        }
+      }
+    }
+
+    for (final membership in data.memberships) {
+      if (membership.canSwitchTo) {
+        return membership.id;
+      }
+    }
+
+    return data.activeMembershipId;
+  }
+
+  SupervisorMembership? _selectedMembership() {
+    final membershipId = _selectedMembershipId;
+    final data = _latestDirectory;
+    if (membershipId == null || data == null) {
+      return null;
+    }
+
+    for (final membership in data.memberships) {
+      if (membership.id == membershipId) {
+        return membership;
+      }
+    }
+
+    return null;
   }
 
   Future<void> _refresh() async {
@@ -40,24 +93,67 @@ class _SwitchSitePageState extends State<SwitchSitePage> {
   }
 
   Future<void> _continue() async {
-    final membershipId = _selectedMembershipId;
+    final selectedMembership = _selectedMembership();
+    final membershipId = selectedMembership?.id;
     if (membershipId == null) {
+      return;
+    }
+    if (!selectedMembership!.canSwitchTo) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              selectedMembership.switchBlockReason ??
+                  'Choose an active site to continue.',
+            ),
+          ),
+        );
       return;
     }
 
     setState(() => _isSubmitting = true);
     try {
-      final session = await context.read<SupervisorRepository>().switchSite(
-        membershipId,
-      );
+      final initialSession = await context
+          .read<SupervisorRepository>()
+          .switchSite(membershipId);
       if (!mounted) {
         return;
       }
 
       ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
-      context.read<AuthProvider>().updateCurrentUser(session);
-      final targetRoute = session.isSupervisor
+      final fieldStaffProvider = context.read<FieldStaffProvider>();
+      final expertReviewProvider = context.read<ExpertReviewProvider>();
+      fieldStaffProvider.resetSiteScopedState(notify: false);
+      expertReviewProvider.resetSiteScopedState(notify: false);
+      final authProvider = context.read<AuthProvider>();
+      authProvider.updateCurrentUser(initialSession);
+      await authProvider.refreshCurrentUser();
+      if (!mounted) {
+        return;
+      }
+
+      final session = authProvider.currentUser ?? initialSession;
+      if (session.isFieldStaff) {
+        await Future.wait([
+          fieldStaffProvider.loadHome(forceRefresh: true),
+          fieldStaffProvider.loadAssignedUnits(forceRefresh: true),
+          fieldStaffProvider.loadMyFragments(
+            forceRefresh: true,
+            search: '',
+            status: '',
+          ),
+        ]);
+      }
+      if (!mounted) {
+        return;
+      }
+      final targetRoute = !session.hasActiveMembership
+          ? AppRoutes.noExcavationAccess
+          : session.isSupervisor
           ? AppRoutes.supervisorDashboard
+          : session.isExpertArchaeologist
+          ? AppRoutes.expertDashboard
           : AppRoutes.home;
       context.go(targetRoute);
     } catch (error) {
@@ -86,7 +182,10 @@ class _SwitchSitePageState extends State<SwitchSitePage> {
               ? 'Switching Site...'
               : 'Continue with Selected Site',
           icon: Icons.travel_explore_rounded,
-          onPressed: _isSubmitting ? null : _continue,
+          onPressed:
+              _isSubmitting || !(_selectedMembership()?.canSwitchTo ?? false)
+              ? null
+              : _continue,
         ),
       ),
       body: SafeArea(
@@ -178,6 +277,8 @@ class _SwitchSitePageState extends State<SwitchSitePage> {
                                     ),
                                   ),
                                   const SizedBox(height: 14),
+                                  const _SwitchSiteNoticeCard(),
+                                  const SizedBox(height: 14),
                                   if (data.memberships.isEmpty)
                                     const SupervisorEmptyState(
                                       title: 'No site memberships available',
@@ -201,7 +302,7 @@ class _SwitchSitePageState extends State<SwitchSitePage> {
                                           isSelected:
                                               membership.id ==
                                               _selectedMembershipId,
-                                          onTap: membership.isActive
+                                          onTap: membership.canSwitchTo
                                               ? () {
                                                   setState(() {
                                                     _selectedMembershipId =
@@ -243,6 +344,7 @@ class _MembershipCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isSelectable = membership.canSwitchTo;
     return SupervisorSurfaceCard(
       padding: EdgeInsets.zero,
       child: Material(
@@ -255,7 +357,7 @@ class _MembershipCard extends StatelessWidget {
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(28),
               border: Border.all(
-                color: isSelected
+                color: isSelected && isSelectable
                     ? SupervisorPalette.primary.withValues(alpha: 0.92)
                     : Colors.transparent,
                 width: isSelected ? 1.4 : 0,
@@ -274,7 +376,11 @@ class _MembershipCard extends StatelessWidget {
                           Text(
                             membership.site.name,
                             style: GoogleFonts.poppins(
-                              color: SupervisorPalette.textPrimary,
+                              color: isSelectable
+                                  ? SupervisorPalette.textPrimary
+                                  : SupervisorPalette.textPrimary.withValues(
+                                      alpha: 0.76,
+                                    ),
                               fontSize: 16.2,
                               fontWeight: FontWeight.w700,
                             ),
@@ -324,18 +430,27 @@ class _MembershipCard extends StatelessWidget {
                       status: membership.site.status,
                       label: membership.site.statusLabel,
                     ),
+                    if (!isSelectable) const _UnavailableSwitchBadge(),
                   ],
                 ),
                 const SizedBox(height: 14),
                 Text(
                   membership.permitInfo,
                   style: GoogleFonts.poppins(
-                    color: SupervisorPalette.textPrimary,
+                    color: isSelectable
+                        ? SupervisorPalette.textPrimary
+                        : SupervisorPalette.textMuted,
                     fontSize: 12.3,
                     fontWeight: FontWeight.w600,
                     height: 1.35,
                   ),
                 ),
+                if (!isSelectable &&
+                    membership.switchBlockReason != null &&
+                    membership.switchBlockReason!.trim().isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  _SwitchBlockMessage(message: membership.switchBlockReason!),
+                ],
               ],
             ),
           ),
@@ -365,6 +480,122 @@ class _RoleBadge extends StatelessWidget {
           fontSize: 11.8,
           fontWeight: FontWeight.w700,
         ),
+      ),
+    );
+  }
+}
+
+class _SwitchSiteNoticeCard extends StatelessWidget {
+  const _SwitchSiteNoticeCard();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      decoration: BoxDecoration(
+        color: SupervisorPalette.warningSurface.withValues(alpha: 0.82),
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(
+          color: SupervisorPalette.warning.withValues(alpha: 0.22),
+        ),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            height: 28,
+            width: 28,
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.64),
+              shape: BoxShape.circle,
+            ),
+            alignment: Alignment.center,
+            child: const Icon(
+              Icons.info_outline_rounded,
+              size: 16,
+              color: SupervisorPalette.warning,
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              'Only active sites can be entered. Pending approval and expired sites stay visible here for reference.',
+              style: GoogleFonts.poppins(
+                color: SupervisorPalette.textPrimary,
+                fontSize: 12.2,
+                fontWeight: FontWeight.w600,
+                height: 1.45,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _UnavailableSwitchBadge extends StatelessWidget {
+  const _UnavailableSwitchBadge();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: SupervisorPalette.warningSurface.withValues(alpha: 0.92),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        'Unavailable to switch',
+        style: GoogleFonts.poppins(
+          color: SupervisorPalette.warning,
+          fontSize: 10.8,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+  }
+}
+
+class _SwitchBlockMessage extends StatelessWidget {
+  const _SwitchBlockMessage({required this.message});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+      decoration: BoxDecoration(
+        color: SupervisorPalette.mutedSurface.withValues(alpha: 0.72),
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Padding(
+            padding: EdgeInsets.only(top: 1),
+            child: Icon(
+              Icons.block_rounded,
+              size: 15,
+              color: SupervisorPalette.warning,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              message,
+              style: GoogleFonts.poppins(
+                color: SupervisorPalette.textMuted,
+                fontSize: 11.8,
+                fontWeight: FontWeight.w600,
+                height: 1.4,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

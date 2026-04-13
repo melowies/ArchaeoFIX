@@ -3,9 +3,11 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:provider/provider.dart';
 
 import '../../../../app/router/app_routes.dart';
 import '../../../../core/utils/validators.dart';
+import '../../providers/auth_provider.dart';
 
 class ForgotPasswordScreen extends StatelessWidget {
   const ForgotPasswordScreen({super.key});
@@ -31,6 +33,7 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
   final _emailFocusNode = FocusNode();
 
   bool _isSuccess = false;
+  bool _isSubmitting = false;
 
   @override
   void dispose() {
@@ -39,14 +42,36 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
     super.dispose();
   }
 
-  void _sendResetLink() {
+  Future<void> _sendResetLink() async {
     FocusScope.of(context).unfocus();
 
     if (!_formKey.currentState!.validate()) {
       return;
     }
 
-    setState(() => _isSuccess = true);
+    setState(() => _isSubmitting = true);
+    final authProvider = context.read<AuthProvider>();
+    authProvider.clearError();
+
+    final success = await authProvider.requestPasswordReset(
+      email: _emailController.text.trim(),
+    );
+
+    if (!mounted) {
+      return;
+    }
+
+    setState(() {
+      _isSubmitting = false;
+      _isSuccess = success;
+    });
+
+    if (!success) {
+      _showNotice(
+        authProvider.errorMessage ??
+            'Unable to request a password reset right now.',
+      );
+    }
   }
 
   void _backToSignIn() {
@@ -54,9 +79,16 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
     context.go(AppRoutes.login);
   }
 
-  void _resendLink() {
+  Future<void> _resendLink() async {
+    if (_isSubmitting) {
+      return;
+    }
+    await _sendResetLink();
+    if (!mounted || !_isSuccess) {
+      return;
+    }
     _showNotice(
-      'UI preview only. Wire reset-link delivery when backend behavior is ready.',
+      'If the account exists, another password reset email has been requested.',
     );
   }
 
@@ -203,7 +235,7 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
                                               const SizedBox(height: 18),
                                               _FieldworkButton(
                                                 label: 'Send Reset Link',
-                                                isLoading: false,
+                                                isLoading: _isSubmitting,
                                                 onPressed: _sendResetLink,
                                               ),
                                               const SizedBox(height: 10),
@@ -312,8 +344,8 @@ class _PageHeadingBlock extends StatelessWidget {
         const SizedBox(height: 10),
         Text(
           isSuccess
-              ? 'We sent a password reset link to your registered email address.'
-              : 'Enter your registered email to receive a password reset link.',
+              ? 'If an active ArchaeoFIX account exists for this address, a password reset email has been requested. In local development, check the backend console output.'
+              : 'Enter your registered email to request a password reset link.',
           textAlign: TextAlign.center,
           style: GoogleFonts.poppins(
             color: _ForgotPalette.textMuted,

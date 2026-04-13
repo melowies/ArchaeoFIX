@@ -26,6 +26,7 @@ class AIMatchCandidateSerializer(serializers.ModelSerializer):
     candidate_fragment_code = serializers.CharField(
         source="candidate_fragment.fragment_code", read_only=True
     )
+    surfaced_by_email = serializers.EmailField(source="surfaced_by.email", read_only=True)
 
     class Meta:
         model = AIMatchCandidate
@@ -36,6 +37,9 @@ class AIMatchCandidateSerializer(serializers.ModelSerializer):
             "candidate_fragment",
             "candidate_fragment_code",
             "score",
+            "suggestion_source",
+            "surfaced_by",
+            "surfaced_by_email",
             "rank_order",
             "reason",
             "suggestion_status",

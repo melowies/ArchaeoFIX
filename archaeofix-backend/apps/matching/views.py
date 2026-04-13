@@ -47,14 +47,21 @@ class AIMatchCandidateViewSet(viewsets.ModelViewSet):
         queryset = AIMatchCandidate.objects.select_related(
             "source_fragment",
             "candidate_fragment",
+            "surfaced_by",
         )
         source_fragment_id = self.request.query_params.get("source_fragment")
         suggestion_status = self.request.query_params.get("suggestion_status")
+        suggestion_source = self.request.query_params.get("suggestion_source")
+        surfaced_by_id = self.request.query_params.get("surfaced_by")
 
         if source_fragment_id:
             queryset = queryset.filter(source_fragment_id=source_fragment_id)
         if suggestion_status:
             queryset = queryset.filter(suggestion_status=suggestion_status)
+        if suggestion_source:
+            queryset = queryset.filter(suggestion_source=suggestion_source)
+        if surfaced_by_id:
+            queryset = queryset.filter(surfaced_by_id=surfaced_by_id)
 
         return queryset
 

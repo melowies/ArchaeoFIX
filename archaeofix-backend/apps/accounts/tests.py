@@ -1,11 +1,16 @@
 import uuid
 from datetime import date, timedelta
 
+from django.contrib.auth.tokens import default_token_generator
+from django.core import mail
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
+from django.test import override_settings
 from django.test import Client
 from django.test import TestCase
 from django.urls import reverse
+from django.utils.encoding import force_bytes
+from django.utils.http import urlsafe_base64_encode
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APITestCase
@@ -324,6 +329,58 @@ class ActiveMembershipResolutionTests(AccountsSchemaTestCase):
 
         self.assertIsNone(get_active_membership_for_user(inactive_user))
 
+    def test_reference_management_role_tracks_active_site_membership(self):
+        expert_site = ExcavationSite.objects.create(
+            site_code="ACCOUNT-SITE-EXPERT",
+            name="Expert Membership Site",
+            status=ExcavationSite.Status.ACTIVE,
+            created_by=self.supervisor,
+        )
+        field_site = ExcavationSite.objects.create(
+            site_code="ACCOUNT-SITE-FIELD",
+            name="Field Membership Site",
+            status=ExcavationSite.Status.ACTIVE,
+            created_by=self.supervisor,
+        )
+        mixed_role_user = User.objects.create_user(
+            email="mixed.role@example.com",
+            password="testpass123",
+            full_name="Mixed Role User",
+        )
+        expert_membership = SiteMembership.objects.create(
+            user=mixed_role_user,
+            site=expert_site,
+            role=self.role_expert,
+            is_active=True,
+            assigned_at=timezone.now() - timedelta(days=3),
+            activated_at=timezone.now() - timedelta(days=2),
+        )
+        field_membership = SiteMembership.objects.create(
+            user=mixed_role_user,
+            site=field_site,
+            role=self.role_field_staff,
+            is_active=True,
+            assigned_at=timezone.now() - timedelta(days=1),
+            activated_at=timezone.now(),
+        )
+
+        mixed_role_user.active_membership = field_membership
+        mixed_role_user.save(update_fields=("active_membership", "updated_at"))
+        mixed_role_user.refresh_from_db()
+
+        self.assertEqual(mixed_role_user.active_role_name, Role.Name.FIELD_STAFF)
+        self.assertFalse(mixed_role_user.can_manage_reference_data)
+
+        mixed_role_user.active_membership = expert_membership
+        mixed_role_user.save(update_fields=("active_membership", "updated_at"))
+        mixed_role_user.refresh_from_db()
+
+        self.assertEqual(
+            mixed_role_user.active_role_name,
+            Role.Name.EXPERT_ARCHAEOLOGIST,
+        )
+        self.assertTrue(mixed_role_user.can_manage_reference_data)
+
 
 class AuthContextResponseTests(APITestCase):
     @classmethod
@@ -527,6 +584,7 @@ class AuthContextResponseTests(APITestCase):
                 "user": login_response.data["user"],
                 "active_membership": login_response.data["active_membership"],
                 "current_role": login_response.data["current_role"],
+                "current_role_label": login_response.data["current_role_label"],
                 "active_site_summary": login_response.data["active_site_summary"],
                 "permit_context": login_response.data["permit_context"],
                 "memberships": login_response.data["memberships"],
@@ -547,6 +605,104 @@ class AuthContextResponseTests(APITestCase):
 
         self.assertEqual(refresh_response.status_code, status.HTTP_401_UNAUTHORIZED)
         self.assertEqual(refresh_response.data["code"], "token_not_valid")
+
+
+@override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+class PasswordResetApiTests(APITestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.user = User.objects.create_user(
+            email="password.reset@example.com",
+            password="oldpass123",
+            full_name="Password Reset User",
+        )
+
+    def setUp(self):
+        mail.outbox = []
+
+    def test_forgot_password_returns_generic_success_for_unknown_email(self):
+        response = self.client.post(
+            reverse("auth-forgot-password"),
+            {"email": "unknown@example.com"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_forgot_password_sends_reset_email_for_known_user(self):
+        response = self.client.post(
+            reverse("auth-forgot-password"),
+            {"email": self.user.email},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIn("UID:", mail.outbox[0].body)
+        self.assertIn("Token:", mail.outbox[0].body)
+        self.assertIn("/api/v1/auth/reset-password/", mail.outbox[0].body)
+
+    def test_reset_password_updates_user_password(self):
+        uid = urlsafe_base64_encode(force_bytes(self.user.pk))
+        token = default_token_generator.make_token(self.user)
+
+        response = self.client.post(
+            reverse("auth-reset-password"),
+            {
+                "uid": uid,
+                "token": token,
+                "new_password": "newpass456",
+                "confirm_password": "newpass456",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password("newpass456"))
+
+    def test_reset_password_rejects_invalid_token(self):
+        uid = urlsafe_base64_encode(force_bytes(self.user.pk))
+
+        response = self.client.post(
+            reverse("auth-reset-password"),
+            {
+                "uid": uid,
+                "token": "invalid-token",
+                "new_password": "newpass456",
+                "confirm_password": "newpass456",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("token", response.data)
+
+
+class CurrentUserProfileUpdateTests(APITestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.user = User.objects.create_user(
+            email="profile.update@example.com",
+            password="testpass123",
+            full_name="Old Name",
+        )
+
+    def setUp(self):
+        self.client.force_authenticate(self.user)
+
+    def test_me_patch_updates_full_name(self):
+        response = self.client.patch(
+            reverse("auth-me"),
+            {"full_name": "Updated Name"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.full_name, "Updated Name")
+        self.assertEqual(response.data["user"]["full_name"], "Updated Name")
 
 
 class SupervisorInvitationWorkflowTests(APITestCase):

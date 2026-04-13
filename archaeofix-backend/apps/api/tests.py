@@ -56,7 +56,7 @@ class PermissionHardeningTests(APITestCase):
         )
 
         self.site = ExcavationSite.objects.create(site_code="SITE-A", name="Site A")
-        SiteMembership.objects.create(
+        self.manager_membership = SiteMembership.objects.create(
             user=self.manager,
             site=self.site,
             role=self.role_expert,
@@ -74,6 +74,8 @@ class PermissionHardeningTests(APITestCase):
             role=self.role_field_staff,
             is_active=True,
         )
+        self.manager.active_membership = self.manager_membership
+        self.manager.save(update_fields=("active_membership", "updated_at"))
 
         self.find_spot = FindSpot.objects.create(
             site=self.site,
@@ -167,6 +169,40 @@ class PermissionHardeningTests(APITestCase):
                 self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
                 self.assertFalse(CeramicFragment.objects.filter(id=fragment.id).exists())
                 self.client.force_authenticate(user=None)
+
+    def test_reference_manager_permissions_follow_active_site_role(self):
+        secondary_site = ExcavationSite.objects.create(
+            site_code="SITE-B",
+            name="Site B",
+        )
+        field_membership = SiteMembership.objects.create(
+            user=self.manager,
+            site=secondary_site,
+            role=self.role_field_staff,
+            is_active=True,
+        )
+
+        self.manager.active_membership = field_membership
+        self.manager.save(update_fields=("active_membership", "updated_at"))
+        self.manager.refresh_from_db()
+
+        self._authenticate(self.manager)
+        denied_response = self.client.delete(
+            reverse("fragment-detail", args=[self.other_fragment.id])
+        )
+        self.assertEqual(denied_response.status_code, status.HTTP_403_FORBIDDEN)
+
+        self.manager.active_membership = self.manager_membership
+        self.manager.save(update_fields=("active_membership", "updated_at"))
+        self.manager.refresh_from_db()
+
+        allowed_response = self.client.delete(
+            reverse("fragment-detail", args=[self.other_fragment.id])
+        )
+        self.assertEqual(allowed_response.status_code, status.HTTP_204_NO_CONTENT)
+        self.assertFalse(
+            CeramicFragment.objects.filter(id=self.other_fragment.id).exists()
+        )
 
     def test_field_staff_cannot_update_another_users_image(self):
         self._authenticate(self.owner)

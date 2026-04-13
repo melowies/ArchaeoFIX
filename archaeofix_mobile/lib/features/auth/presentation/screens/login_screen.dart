@@ -63,8 +63,13 @@ class _LoginPageState extends State<LoginPage> {
     }
 
     if (success) {
-      final destination = authProvider.currentUser?.isSupervisor == true
+      final user = authProvider.currentUser;
+      final destination = user?.hasActiveMembership != true
+          ? AppRoutes.noExcavationAccess
+          : user?.isSupervisor == true
           ? AppRoutes.supervisorDashboard
+          : user?.isExpertArchaeologist == true
+          ? AppRoutes.expertDashboard
           : AppRoutes.home;
       context.go(destination);
       return;
@@ -286,8 +291,6 @@ class _LoginPageState extends State<LoginPage> {
                                             ? null
                                             : _submit,
                                       ),
-                                      const SizedBox(height: 12),
-                                      const _SupervisorAccessPrompt(),
                                     ],
                                   ),
                                 ),
@@ -638,47 +641,6 @@ class _FieldworkButton extends StatelessWidget {
             ),
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _SupervisorAccessPrompt extends StatelessWidget {
-  const _SupervisorAccessPrompt();
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            'Are you a Site Supervisor?',
-            textAlign: TextAlign.center,
-            style: GoogleFonts.poppins(
-              color: _LoginPalette.textMuted.withValues(alpha: 0.88),
-              fontSize: 12.5,
-              fontWeight: FontWeight.w500,
-              height: 1.45,
-            ),
-          ),
-          TextButton(
-            onPressed: () => context.go(AppRoutes.setupExcavationAccess),
-            style: TextButton.styleFrom(
-              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 0),
-              minimumSize: Size.zero,
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              foregroundColor: _LoginPalette.primary,
-              overlayColor: _LoginPalette.primary.withValues(alpha: 0.08),
-              textStyle: GoogleFonts.poppins(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w600,
-                height: 1.45,
-              ),
-            ),
-            child: const Text('Set up excavation access'),
-          ),
-        ],
       ),
     );
   }

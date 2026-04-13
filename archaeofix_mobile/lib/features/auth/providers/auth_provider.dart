@@ -10,6 +10,9 @@ class AuthProvider extends ChangeNotifier {
   AuthProvider({required AuthRepository authRepository})
     : _authRepository = authRepository;
 
+  static const _sessionExpiredMessage =
+      'Your session expired. Please sign in again.';
+
   final AuthRepository _authRepository;
 
   AuthStatus _status = AuthStatus.initializing;
@@ -125,11 +128,55 @@ class AuthProvider extends ChangeNotifier {
       _errorMessage = null;
       notifyListeners();
     } catch (error) {
+      if (_sessionWasInvalidated()) {
+        return;
+      }
       _errorMessage = ApiErrorParser.fromException(
         error,
         fallbackMessage: 'Unable to refresh the current session.',
       );
       notifyListeners();
+    }
+  }
+
+  Future<User?> updateProfile({required String fullName}) async {
+    _errorMessage = null;
+    notifyListeners();
+
+    try {
+      final updatedUser = await _authRepository.updateProfile(
+        fullName: fullName,
+      );
+      _currentUser = updatedUser;
+      notifyListeners();
+      return updatedUser;
+    } catch (error) {
+      if (_sessionWasInvalidated()) {
+        return null;
+      }
+      _errorMessage = ApiErrorParser.fromException(
+        error,
+        fallbackMessage: 'Unable to update your profile right now.',
+      );
+      notifyListeners();
+      return null;
+    }
+  }
+
+  Future<bool> requestPasswordReset({required String email}) async {
+    _errorMessage = null;
+    notifyListeners();
+
+    try {
+      await _authRepository.requestPasswordReset(email: email);
+      return true;
+    } catch (error) {
+      _errorMessage = ApiErrorParser.fromException(
+        error,
+        fallbackMessage: 'Unable to request a password reset right now.',
+      );
+      notifyListeners();
+      return false;
     }
   }
 
@@ -149,6 +196,9 @@ class AuthProvider extends ChangeNotifier {
       );
       return true;
     } catch (error) {
+      if (_sessionWasInvalidated()) {
+        return false;
+      }
       _errorMessage = ApiErrorParser.fromException(
         error,
         fallbackMessage: 'Unable to update your password right now.',
@@ -158,8 +208,28 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
+  void handleSessionExpired({String? message}) {
+    final nextMessage = (message ?? _sessionExpiredMessage).trim();
+    final shouldNotify =
+        _currentUser != null ||
+        _status != AuthStatus.unauthenticated ||
+        _errorMessage != nextMessage;
+
+    _currentUser = null;
+    _status = AuthStatus.unauthenticated;
+    _errorMessage = nextMessage;
+
+    if (shouldNotify) {
+      notifyListeners();
+    }
+  }
+
   void clearError() {
     _errorMessage = null;
     notifyListeners();
+  }
+
+  bool _sessionWasInvalidated() {
+    return _status == AuthStatus.unauthenticated && _currentUser == null;
   }
 }

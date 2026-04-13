@@ -1,5 +1,6 @@
 import 'package:file_picker/file_picker.dart';
 
+import '../../../../shared/models/unit_geometry.dart';
 import '../../../auth/data/models/user_model.dart';
 import '../models/supervisor_models.dart';
 import '../services/supervisor_service.dart';
@@ -66,6 +67,32 @@ class SupervisorRepository {
     return _supervisorService.fetchUnits();
   }
 
+  Future<UnitSummaryItem> createUnit({
+    required String unitCode,
+    required String title,
+    required int teamId,
+    required String sector,
+    required String trench,
+    required String layer,
+    required String contextCode,
+    required UnitGeometry geometry,
+    String? description,
+    String? status,
+  }) {
+    return _supervisorService.createUnit(
+      unitCode: unitCode,
+      title: title,
+      teamId: teamId,
+      sector: sector,
+      trench: trench,
+      layer: layer,
+      contextCode: contextCode,
+      geometry: geometry,
+      description: description,
+      status: status,
+    );
+  }
+
   Future<UnitDetailData> fetchUnitDetail(int unitId) {
     return _supervisorService.fetchUnitDetail(unitId);
   }
@@ -81,6 +108,7 @@ class SupervisorRepository {
     String? title,
     String? description,
     String? status,
+    UnitGeometry? geometry,
   }) {
     return _supervisorService.updateUnit(
       unitId,
@@ -93,6 +121,7 @@ class SupervisorRepository {
       title: title,
       description: description,
       status: status,
+      geometry: geometry,
     );
   }
 

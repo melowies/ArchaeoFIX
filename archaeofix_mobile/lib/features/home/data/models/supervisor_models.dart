@@ -1,3 +1,5 @@
+import '../../../../shared/models/unit_geometry.dart';
+
 class SupervisorSite {
   const SupervisorSite({
     required this.id,
@@ -53,8 +55,10 @@ class SupervisorMembership {
     required this.summary,
     required this.responsibilitiesNotes,
     required this.isCurrentSite,
+    required this.canSwitchTo,
     required this.permitInfo,
     required this.site,
+    this.switchBlockReason,
     this.assignedAt,
     this.activatedAt,
     this.deactivatedAt,
@@ -69,8 +73,10 @@ class SupervisorMembership {
   final String summary;
   final String responsibilitiesNotes;
   final bool isCurrentSite;
+  final bool canSwitchTo;
   final String permitInfo;
   final SupervisorSite site;
+  final String? switchBlockReason;
   final DateTime? assignedAt;
   final DateTime? activatedAt;
   final DateTime? deactivatedAt;
@@ -86,8 +92,10 @@ class SupervisorMembership {
       summary: _asString(json['summary']),
       responsibilitiesNotes: _asString(json['responsibilities_notes']),
       isCurrentSite: _asBool(json['is_current_site']),
+      canSwitchTo: _asBool(json['can_switch_to']),
       permitInfo: _asString(json['permit_info']),
       site: SupervisorSite.fromJson(_asMap(json['site'])),
+      switchBlockReason: _nullableString(json['switch_block_reason']),
       assignedAt: _asDateTime(json['assigned_at']),
       activatedAt: _asDateTime(json['activated_at']),
       deactivatedAt: _asDateTime(json['deactivated_at']),
@@ -554,6 +562,7 @@ class UnitSummaryItem {
     required this.trench,
     required this.layer,
     required this.contextCode,
+    required this.geometry,
     required String locationLabel,
   }) : _locationLabel = locationLabel;
 
@@ -570,7 +579,10 @@ class UnitSummaryItem {
   final String trench;
   final String layer;
   final String contextCode;
+  final UnitGeometry geometry;
   final String _locationLabel;
+
+  bool get hasMapGeometry => geometry.hasAnyGeometry;
 
   String get locationLabel {
     if (sector.isNotEmpty || trench.isNotEmpty || layer.isNotEmpty) {
@@ -597,7 +609,22 @@ class UnitSummaryItem {
       trench: _asString(json['trench']),
       layer: _asString(json['layer']),
       contextCode: _asString(json['context_code']),
+      geometry: UnitGeometry.fromJson(json),
       locationLabel: _asString(json['location_label']),
+    );
+  }
+}
+
+class UnitTeamOption {
+  const UnitTeamOption({required this.id, required this.name});
+
+  final int id;
+  final String name;
+
+  factory UnitTeamOption.fromJson(Map<String, dynamic> json) {
+    return UnitTeamOption(
+      id: _asInt(json['id']),
+      name: _asString(json['name']),
     );
   }
 }
@@ -605,18 +632,26 @@ class UnitSummaryItem {
 class UnitDirectoryData {
   const UnitDirectoryData({
     required this.site,
+    required this.permissions,
     required this.summary,
+    required this.teams,
     required this.units,
   });
 
   final SupervisorSite site;
+  final SitePermissions permissions;
   final UnitSummaryCounts summary;
+  final List<UnitTeamOption> teams;
   final List<UnitSummaryItem> units;
 
   factory UnitDirectoryData.fromJson(Map<String, dynamic> json) {
     return UnitDirectoryData(
       site: SupervisorSite.fromJson(_asMap(json['site'])),
+      permissions: SitePermissions.fromJson(_asMap(json['permissions'])),
       summary: UnitSummaryCounts.fromJson(_asMap(json['summary'])),
+      teams: _asList(json['teams'])
+          .map((item) => UnitTeamOption.fromJson(_asMap(item)))
+          .toList(growable: false),
       units: _asList(json['units'])
           .map((item) => UnitSummaryItem.fromJson(_asMap(item)))
           .toList(growable: false),
@@ -740,6 +775,7 @@ class UnitDetailRecord {
     required this.layer,
     required this.contextCode,
     required this.qrValue,
+    required this.geometry,
     required this.fragmentCount,
     required this.assignedMemberCount,
     required this.assignedTeam,
@@ -758,10 +794,13 @@ class UnitDetailRecord {
   final String layer;
   final String contextCode;
   final String qrValue;
+  final UnitGeometry geometry;
   final int fragmentCount;
   final int assignedMemberCount;
   final List<UnitAssignedTeamMember> assignedTeam;
   final List<FragmentActivitySummary> recentFragments;
+
+  bool get hasMapGeometry => geometry.hasAnyGeometry;
 
   factory UnitDetailRecord.fromJson(Map<String, dynamic> json) {
     return UnitDetailRecord(
@@ -777,6 +816,7 @@ class UnitDetailRecord {
       layer: _asString(json['layer']),
       contextCode: _asString(json['context_code']),
       qrValue: _asString(json['qr_value']),
+      geometry: UnitGeometry.fromJson(json),
       fragmentCount: _asInt(json['fragment_count']),
       assignedMemberCount: _asInt(json['assigned_member_count']),
       assignedTeam: _asList(json['assigned_team'])

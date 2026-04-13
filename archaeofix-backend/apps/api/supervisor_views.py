@@ -13,21 +13,24 @@ from rest_framework.views import APIView
 from apps.accounts.models import Role, SiteInvitation, SiteMembership
 from apps.accounts.serializers import AuthSessionSerializer
 from apps.accounts.services import (
+    can_switch_to_membership,
     create_site_invitation,
     expire_pending_invitations,
     get_active_membership_for_user,
+    get_membership_switch_block_reason,
     get_memberships_for_user,
     require_active_supervisor_membership,
     switch_active_membership,
     update_site_membership_role,
 )
 from apps.ceramics.models import CeramicFragment
-from apps.fieldwork.models import PermitRenewalRequest, WorkUnit, WorkUnitAssignment
+from apps.fieldwork.models import PermitRenewalRequest, QrTag, WorkUnit, WorkUnitAssignment
 from apps.fieldwork.services import get_effective_site_status
 
 from .supervisor_serializers import (
     AssignMembersSerializer,
     CurrentSiteInvitationCreateSerializer,
+    CurrentSiteUnitCreateSerializer,
     CurrentSiteUnitUpdateSerializer,
     PermitRenewalRequestCreateSerializer,
     PermitUploadSerializer,
@@ -64,6 +67,34 @@ def _initials_for_user(user):
         parts = [part for part in email_name.split() if part]
     initials = "".join(part[0].upper() for part in parts[:2])
     return initials or user.email[:2].upper()
+
+
+def _sync_unit_qr_tag(unit):
+    qr_tag = (
+        QrTag.objects.filter(
+            site=unit.site,
+            target_type=QrTag.TargetType.UNIT,
+            work_unit=unit,
+        )
+        .order_by("id")
+        .first()
+    )
+    if qr_tag is None:
+        qr_tag = QrTag(
+            site=unit.site,
+            work_unit=unit,
+            target_type=QrTag.TargetType.UNIT,
+        )
+
+    qr_tag.context_locus = None
+    qr_tag.find_spot = None
+    qr_tag.qr_value = unit.qr_value
+    qr_tag.label = unit.unit_code
+    qr_tag.description = unit.title or unit.description or ""
+    qr_tag.is_active = unit.status != WorkUnit.Status.ARCHIVED
+    qr_tag.full_clean()
+    qr_tag.save()
+    return qr_tag
 
 
 def _absolute_file_url(request, file_field):
@@ -107,6 +138,7 @@ def _permit_info_line(site):
 def _serialize_membership_context(membership, request, *, is_current=False):
     site = membership.site
     status = get_effective_site_status(site)
+    can_switch_to = can_switch_to_membership(membership)
     return {
         "id": membership.id,
         "role": membership.role.name,
@@ -120,6 +152,10 @@ def _serialize_membership_context(membership, request, *, is_current=False):
         "activated_at": membership.activated_at,
         "deactivated_at": membership.deactivated_at,
         "is_current_site": is_current,
+        "can_switch_to": can_switch_to,
+        "switch_block_reason": (
+            None if can_switch_to else get_membership_switch_block_reason(membership)
+        ),
         "permit_info": _permit_info_line(site),
         "site": {
             "id": site.id,
@@ -217,6 +253,42 @@ def _serialize_invitation(invitation):
     }
 
 
+def _serialize_unit_geometry_fields(unit):
+    boundary_points = []
+    for point in unit.boundary_points or []:
+        if not isinstance(point, dict):
+            continue
+        latitude = point.get("latitude", point.get("lat"))
+        longitude = point.get("longitude", point.get("lng"))
+        if latitude is None or longitude is None:
+            continue
+        boundary_points.append(
+            {
+                "latitude": float(latitude),
+                "longitude": float(longitude),
+            }
+        )
+
+    return {
+        "center_latitude": (
+            float(unit.center_latitude)
+            if unit.center_latitude is not None
+            else None
+        ),
+        "center_longitude": (
+            float(unit.center_longitude)
+            if unit.center_longitude is not None
+            else None
+        ),
+        "boundary_points": boundary_points,
+        "has_geometry": (
+            unit.center_latitude is not None
+            and unit.center_longitude is not None
+        )
+        or bool(boundary_points),
+    }
+
+
 def _serialize_unit_list_item(unit, fragment_count, assigned_member_count):
     return {
         "id": unit.id,
@@ -233,6 +305,14 @@ def _serialize_unit_list_item(unit, fragment_count, assigned_member_count):
         "layer": unit.layer,
         "context_code": unit.context_code,
         "location_label": f"{unit.sector} | Trench {unit.trench} | Layer {unit.layer}",
+        **_serialize_unit_geometry_fields(unit),
+    }
+
+
+def _serialize_unit_team_option(team):
+    return {
+        "id": team.id,
+        "name": team.name,
     }
 
 
@@ -387,6 +467,7 @@ def _build_unit_detail_payload(site, unit, request):
             "layer": unit.layer,
             "context_code": unit.context_code,
             "qr_value": unit.qr_value,
+            **_serialize_unit_geometry_fields(unit),
             "fragment_count": unit.fragments.count(),
             "assigned_member_count": len(assignments),
             "assigned_team": [
@@ -724,6 +805,7 @@ class CurrentSiteUnitsView(APIView):
     def get(self, request, *args, **kwargs):
         membership = require_active_supervisor_membership(request.user)
         site = membership.site
+        teams = list(site.teams.filter(is_active=True).order_by("name"))
         units = list(
             site.work_units.select_related("team")
             .annotate(
@@ -741,6 +823,7 @@ class CurrentSiteUnitsView(APIView):
         return Response(
             {
                 "site": _serialize_site(site, request),
+                "permissions": _site_permissions(membership),
                 "summary": {
                     "total": len(units),
                     "active": summary.get(WorkUnit.Status.ACTIVE, 0),
@@ -748,6 +831,7 @@ class CurrentSiteUnitsView(APIView):
                     "archived": summary.get(WorkUnit.Status.ARCHIVED, 0),
                     "assigned": sum(1 for unit in units if unit.assigned_member_count > 0),
                 },
+                "teams": [_serialize_unit_team_option(team) for team in teams],
                 "units": [
                     _serialize_unit_list_item(
                         unit,
@@ -757,6 +841,30 @@ class CurrentSiteUnitsView(APIView):
                     for unit in units
                 ],
             }
+        )
+
+    def post(self, request, *args, **kwargs):
+        membership = require_active_supervisor_membership(request.user)
+        _require_mutable_site(membership.site)
+
+        serializer = CurrentSiteUnitCreateSerializer(
+            data=request.data,
+            context={"site": membership.site},
+        )
+        serializer.is_valid(raise_exception=True)
+        with transaction.atomic():
+            unit = serializer.save()
+            _sync_unit_qr_tag(unit)
+
+        return Response(
+            {
+                "unit": _serialize_unit_list_item(
+                    unit,
+                    fragment_count=0,
+                    assigned_member_count=0,
+                )
+            },
+            status=201,
         )
 
 
@@ -780,7 +888,11 @@ class CurrentSiteUnitDetailView(APIView):
         membership, unit = self.get_object(request, unit_id)
         _require_mutable_site(membership.site)
 
-        serializer = CurrentSiteUnitUpdateSerializer(data=request.data, partial=True)
+        serializer = CurrentSiteUnitUpdateSerializer(
+            data=request.data,
+            partial=True,
+            context={"unit": unit},
+        )
         serializer.is_valid(raise_exception=True)
 
         for field in (
@@ -792,13 +904,18 @@ class CurrentSiteUnitDetailView(APIView):
             "qr_value",
             "title",
             "description",
+            "center_latitude",
+            "center_longitude",
+            "boundary_points",
             "status",
         ):
             if field in serializer.validated_data:
                 setattr(unit, field, serializer.validated_data[field])
 
-        unit.full_clean()
-        unit.save()
+        with transaction.atomic():
+            unit.full_clean()
+            unit.save()
+            _sync_unit_qr_tag(unit)
 
         return Response(_build_unit_detail_payload(membership.site, unit, request))
 

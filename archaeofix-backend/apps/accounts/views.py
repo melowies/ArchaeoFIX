@@ -13,8 +13,11 @@ from .models import Role, SiteInvitation, SiteMembership
 from .serializers import (
     AuthSessionSerializer,
     ChangePasswordSerializer,
+    CurrentUserProfileUpdateSerializer,
     CustomTokenObtainPairSerializer,
     CustomTokenRefreshSerializer,
+    ForgotPasswordSerializer,
+    ResetPasswordSerializer,
     RoleSerializer,
     SignUpSerializer,
     SiteInvitationAcceptSerializer,
@@ -55,6 +58,15 @@ class CurrentUserView(APIView):
     def get(self, request, *args, **kwargs):
         return Response(AuthSessionSerializer(request.user).data)
 
+    def patch(self, request, *args, **kwargs):
+        serializer = CurrentUserProfileUpdateSerializer(
+            data=request.data,
+            context={"request": request},
+        )
+        serializer.is_valid(raise_exception=True)
+        user = serializer.save()
+        return Response(AuthSessionSerializer(user).data)
+
 
 class ChangePasswordView(APIView):
     permission_classes = [IsAuthenticated]
@@ -67,6 +79,38 @@ class ChangePasswordView(APIView):
         serializer.is_valid(raise_exception=True)
         serializer.save()
         return Response({"detail": "Password updated successfully."})
+
+
+class ForgotPasswordView(APIView):
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+    def post(self, request, *args, **kwargs):
+        serializer = ForgotPasswordSerializer(
+            data=request.data,
+            context={"request": request},
+        )
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response(
+            {
+                "detail": (
+                    "If an active account exists for that email address, a password "
+                    "reset email has been requested."
+                )
+            }
+        )
+
+
+class ResetPasswordView(APIView):
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+    def post(self, request, *args, **kwargs):
+        serializer = ResetPasswordSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response({"detail": "Password reset successfully."})
 
 
 class RoleViewSet(viewsets.ModelViewSet):

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import '../../../../shared/models/unit_geometry.dart';
+import '../../../../shared/widgets/unit_map.dart';
 import '../../data/models/supervisor_models.dart';
 import '../widgets/supervisor_ui.dart';
 
@@ -14,6 +16,7 @@ class UnitEditDraft {
     required this.qrValue,
     required this.title,
     required this.description,
+    required this.geometry,
   });
 
   final String unitCode;
@@ -24,12 +27,18 @@ class UnitEditDraft {
   final String qrValue;
   final String title;
   final String description;
+  final UnitGeometry geometry;
 }
 
 class EditUnitPage extends StatefulWidget {
-  const EditUnitPage({super.key, required this.unit});
+  const EditUnitPage({
+    super.key,
+    required this.unit,
+    this.referenceUnits = const <UnitSummaryItem>[],
+  });
 
   final UnitDetailRecord unit;
+  final List<UnitSummaryItem> referenceUnits;
 
   @override
   State<EditUnitPage> createState() => _EditUnitPageState();
@@ -58,6 +67,39 @@ class _EditUnitPageState extends State<EditUnitPage> {
   );
   late final TextEditingController _descriptionController =
       TextEditingController(text: widget.unit.description);
+  MapCoordinate? _selectedCenter;
+  List<MapCoordinate> _boundaryPoints = const <MapCoordinate>[];
+  String? _mapError;
+
+  UnitGeometry get _geometry =>
+      UnitGeometry(center: _selectedCenter, boundaryPoints: _boundaryPoints);
+
+  List<UnitMapItem> get _mappedReferenceUnits => widget.referenceUnits
+      .where(
+        (unit) =>
+            unit.id != widget.unit.id &&
+            unit.hasMapGeometry &&
+            unit.status.toLowerCase() == 'active',
+      )
+      .map(
+        (unit) => UnitMapItem(
+          id: '${unit.id}',
+          code: unit.unitCode,
+          title: unit.title,
+          geometry: unit.geometry,
+          contextCode: unit.contextCode,
+          statusLabel: unit.statusLabel,
+          note: unit.description,
+        ),
+      )
+      .toList(growable: false);
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedCenter = widget.unit.geometry.center;
+    _boundaryPoints = widget.unit.geometry.boundaryPoints;
+  }
 
   @override
   void dispose() {
@@ -81,8 +123,24 @@ class _EditUnitPageState extends State<EditUnitPage> {
       _qrValueController.text.trim().isNotEmpty &&
       _titleController.text.trim().isNotEmpty;
 
+  String? _validateMap() {
+    if (_selectedCenter == null) {
+      return 'Tap the map to place the unit center.';
+    }
+    if (_boundaryPoints.isNotEmpty && _boundaryPoints.length < 3) {
+      return 'Add at least three boundary points to form a polygon.';
+    }
+    return null;
+  }
+
   void _save() {
     if (!_canSave) {
+      return;
+    }
+
+    final mapError = _validateMap();
+    if (mapError != null) {
+      setState(() => _mapError = mapError);
       return;
     }
 
@@ -96,6 +154,7 @@ class _EditUnitPageState extends State<EditUnitPage> {
         qrValue: _qrValueController.text.trim(),
         title: _titleController.text.trim(),
         description: _descriptionController.text.trim(),
+        geometry: _geometry,
       ),
     );
   }
@@ -205,6 +264,81 @@ class _EditUnitPageState extends State<EditUnitPage> {
                                   maxLines: 4,
                                   onChanged: (_) => setState(() {}),
                                 ),
+                                const SizedBox(height: 18),
+                                Text(
+                                  'Map Placement',
+                                  style: GoogleFonts.poppins(
+                                    color: SupervisorPalette.textMuted,
+                                    fontSize: 11.2,
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: 1.6,
+                                  ),
+                                ),
+                                const SizedBox(height: 12),
+                                UnitGeometryEditor(
+                                  center: _selectedCenter,
+                                  boundaryPoints: _boundaryPoints,
+                                  nearbyUnits: _mappedReferenceUnits,
+                                  onCenterSelected: (coordinate) {
+                                    setState(
+                                      () {
+                                        _selectedCenter = coordinate;
+                                        _mapError = null;
+                                      },
+                                    );
+                                  },
+                                  onBoundaryPointAdded: (coordinate) {
+                                    setState(() {
+                                      _boundaryPoints = [
+                                        ..._boundaryPoints,
+                                        coordinate,
+                                      ];
+                                      _mapError = null;
+                                    });
+                                  },
+                                  onUndoBoundaryPoint: () {
+                                    if (_boundaryPoints.isEmpty) {
+                                      return;
+                                    }
+                                    setState(() {
+                                      _boundaryPoints = _boundaryPoints.sublist(
+                                        0,
+                                        _boundaryPoints.length - 1,
+                                      );
+                                      _mapError = null;
+                                    });
+                                  },
+                                  onClearBoundary: () {
+                                    if (_boundaryPoints.isEmpty) {
+                                      return;
+                                    }
+                                    setState(
+                                      () {
+                                        _boundaryPoints =
+                                            const <MapCoordinate>[];
+                                        _mapError = null;
+                                      },
+                                    );
+                                  },
+                                  onClearCenter: () {
+                                    setState(() {
+                                      _selectedCenter = null;
+                                      _boundaryPoints = const <MapCoordinate>[];
+                                      _mapError = null;
+                                    });
+                                  },
+                                ),
+                                if (_mapError != null) ...[
+                                  const SizedBox(height: 10),
+                                  Text(
+                                    _mapError!,
+                                    style: GoogleFonts.poppins(
+                                      color: SupervisorPalette.primaryDark,
+                                      fontSize: 12.1,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
                               ],
                             ),
                           ),

@@ -2,9 +2,11 @@ from django.utils import timezone
 from rest_framework import serializers
 
 from .models import (
+    ContextLocus,
     ExcavationSite,
     FindSpot,
     PermitRenewalRequest,
+    QrTag,
     Team,
     WorkUnit,
     WorkUnitAssignment,
@@ -128,6 +130,9 @@ class WorkUnitSerializer(serializers.ModelSerializer):
             "context_code",
             "qr_value",
             "description",
+            "center_latitude",
+            "center_longitude",
+            "boundary_points",
             "status",
             "is_active",
             "created_at",
@@ -185,9 +190,44 @@ class WorkUnitAssignmentSerializer(serializers.ModelSerializer):
         return attrs
 
 
+class ContextLocusSerializer(serializers.ModelSerializer):
+    site_code = serializers.CharField(source="site.site_code", read_only=True)
+    work_unit_code = serializers.CharField(source="work_unit.unit_code", read_only=True)
+
+    class Meta:
+        model = ContextLocus
+        fields = (
+            "id",
+            "site",
+            "site_code",
+            "work_unit",
+            "work_unit_code",
+            "code",
+            "title",
+            "description",
+            "created_at",
+            "updated_at",
+        )
+
+    def validate(self, attrs):
+        site = attrs.get("site") or getattr(self.instance, "site", None)
+        work_unit = attrs.get("work_unit") or getattr(self.instance, "work_unit", None)
+
+        if site and work_unit and work_unit.site_id != site.id:
+            raise serializers.ValidationError(
+                {"work_unit": "Selected work unit must belong to the selected site."}
+            )
+
+        return attrs
+
+
 class FindSpotSerializer(serializers.ModelSerializer):
     site_code = serializers.CharField(source="site.site_code", read_only=True)
     work_unit_code = serializers.CharField(source="work_unit.unit_code", read_only=True)
+    context_locus_code = serializers.CharField(
+        source="context_locus.code",
+        read_only=True,
+    )
 
     class Meta:
         model = FindSpot
@@ -197,6 +237,11 @@ class FindSpotSerializer(serializers.ModelSerializer):
             "site_code",
             "work_unit",
             "work_unit_code",
+            "context_locus",
+            "context_locus_code",
+            "spot_code",
+            "title",
+            "operational_note",
             "input_method",
             "qr_value",
             "sector",
@@ -212,6 +257,11 @@ class FindSpotSerializer(serializers.ModelSerializer):
     def validate(self, attrs):
         site = attrs.get("site") or getattr(self.instance, "site", None)
         work_unit = attrs.get("work_unit") or getattr(self.instance, "work_unit", None)
+        context_locus = attrs.get("context_locus") or getattr(
+            self.instance,
+            "context_locus",
+            None,
+        )
         input_method = attrs.get("input_method") or getattr(self.instance, "input_method", None)
         qr_value = attrs.get("qr_value")
         if qr_value is None and self.instance is not None:
@@ -225,6 +275,24 @@ class FindSpotSerializer(serializers.ModelSerializer):
                 {"work_unit": "Selected work unit must belong to the selected site."}
             )
 
+        if site and context_locus and context_locus.site_id != site.id:
+            raise serializers.ValidationError(
+                {
+                    "context_locus": (
+                        "Selected context/locus must belong to the selected site."
+                    )
+                }
+            )
+
+        if work_unit and context_locus and context_locus.work_unit_id != work_unit.id:
+            raise serializers.ValidationError(
+                {
+                    "context_locus": (
+                        "Selected context/locus must belong to the selected work unit."
+                    )
+                }
+            )
+
         if input_method == FindSpot.InputMethod.QR and not qr_value:
             raise serializers.ValidationError({"qr_value": "This field is required for QR input."})
 
@@ -234,6 +302,37 @@ class FindSpotSerializer(serializers.ModelSerializer):
             )
 
         return attrs
+
+
+class QrTagSerializer(serializers.ModelSerializer):
+    site_code = serializers.CharField(source="site.site_code", read_only=True)
+    work_unit_code = serializers.CharField(source="work_unit.unit_code", read_only=True)
+    context_locus_code = serializers.CharField(
+        source="context_locus.code",
+        read_only=True,
+    )
+    find_spot_code = serializers.CharField(source="find_spot.spot_code", read_only=True)
+
+    class Meta:
+        model = QrTag
+        fields = (
+            "id",
+            "site",
+            "site_code",
+            "work_unit",
+            "work_unit_code",
+            "context_locus",
+            "context_locus_code",
+            "find_spot",
+            "find_spot_code",
+            "target_type",
+            "qr_value",
+            "label",
+            "description",
+            "is_active",
+            "created_at",
+            "updated_at",
+        )
 
 
 class PermitRenewalRequestSerializer(serializers.ModelSerializer):

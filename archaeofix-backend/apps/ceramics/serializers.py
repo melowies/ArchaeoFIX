@@ -1,6 +1,6 @@
 from rest_framework import serializers
 
-from .models import CeramicFragment, FragmentImage
+from .models import CeramicFragment, FragmentActivity, FragmentImage
 
 
 class FragmentImageSerializer(serializers.ModelSerializer):
@@ -29,6 +29,7 @@ class CeramicFragmentSerializer(serializers.ModelSerializer):
     images = FragmentImageSerializer(many=True, read_only=True)
     site_code = serializers.CharField(source="site.site_code", read_only=True)
     work_unit_code = serializers.CharField(source="work_unit.unit_code", read_only=True)
+    find_spot_code = serializers.CharField(source="find_spot.spot_code", read_only=True)
     created_by_email = serializers.EmailField(source="created_by.email", read_only=True)
     current_reviewer_email = serializers.EmailField(
         source="current_reviewer.email", read_only=True
@@ -44,16 +45,22 @@ class CeramicFragmentSerializer(serializers.ModelSerializer):
             "material",
             "color",
             "condition_note",
+            "fragment_part",
+            "field_note",
+            "capture_source",
             "status",
             "site",
             "site_code",
             "work_unit",
             "work_unit_code",
             "find_spot",
+            "find_spot_code",
             "created_by",
             "created_by_email",
             "current_reviewer",
             "current_reviewer_email",
+            "submitted_for_review_at",
+            "finalized_at",
             "images",
             "created_at",
             "updated_at",
@@ -85,3 +92,25 @@ class CeramicFragmentSerializer(serializers.ModelSerializer):
             )
 
         return attrs
+
+
+class FragmentActivitySerializer(serializers.ModelSerializer):
+    fragment_code = serializers.CharField(source="fragment.fragment_code", read_only=True)
+    actor_email = serializers.EmailField(source="actor.email", read_only=True, allow_null=True)
+
+    class Meta:
+        model = FragmentActivity
+        fields = (
+            "id",
+            "fragment",
+            "fragment_code",
+            "site",
+            "actor",
+            "actor_email",
+            "action",
+            "description",
+            "metadata",
+            "created_at",
+            "updated_at",
+        )
+        read_only_fields = ("actor",)

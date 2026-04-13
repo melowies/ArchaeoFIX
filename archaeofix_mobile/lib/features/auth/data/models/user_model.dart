@@ -49,6 +49,20 @@ class User {
     return 'Standard user';
   }
 
+  String get normalizedActiveRole {
+    return (activeRole ?? activeMembership?.role ?? '').trim().toLowerCase();
+  }
+
+  bool get hasActiveMembership => activeMembership != null;
+
+  bool get isExpertArchaeologist {
+    return normalizedActiveRole == 'expert archaeologist';
+  }
+
+  bool get isFieldStaff {
+    return hasActiveMembership && !isSupervisor && !isExpertArchaeologist;
+  }
+
   static bool _asBool(dynamic value) {
     if (value is bool) {
       return value;

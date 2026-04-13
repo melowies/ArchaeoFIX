@@ -31,6 +31,10 @@ class FragmentEmbedding(BaseModel):
 
 
 class AIMatchCandidate(BaseModel):
+    class SuggestionSource(models.TextChoices):
+        AI = "AI", "AI Surfaced"
+        EXPERT = "EXPERT", "Expert Surfaced"
+
     class SuggestionStatus(models.TextChoices):
         PENDING = "PENDING", "Pending"
         REVIEWED = "REVIEWED", "Reviewed"
@@ -49,6 +53,18 @@ class AIMatchCandidate(BaseModel):
         max_digits=6,
         decimal_places=5,
         validators=[MinValueValidator(0), MaxValueValidator(1)],
+    )
+    suggestion_source = models.CharField(
+        max_length=20,
+        choices=SuggestionSource.choices,
+        default=SuggestionSource.AI,
+    )
+    surfaced_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        related_name="surfaced_match_candidates",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
     )
     rank_order = models.PositiveIntegerField(default=1)
     reason = models.TextField(blank=True)

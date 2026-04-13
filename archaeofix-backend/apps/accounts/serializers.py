@@ -1,3 +1,9 @@
+from django.contrib.auth.password_validation import validate_password
+from django.contrib.auth.tokens import default_token_generator
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.core.mail import send_mail
+from django.utils.encoding import force_bytes, force_str
+from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
 from rest_framework import serializers
 from rest_framework_simplejwt.exceptions import InvalidToken
 from rest_framework_simplejwt.serializers import (
@@ -19,6 +25,14 @@ from .services import (
 
 
 _UNSET = object()
+
+
+def _role_label(role_name):
+    return {
+        Role.Name.FIELD_STAFF: "Field Staff",
+        Role.Name.EXPERT_ARCHAEOLOGIST: "Expert Archaeologist",
+        Role.Name.SUPERVISOR: "Supervisor",
+    }.get(role_name, role_name.replace("_", " ").title() if role_name else "")
 
 
 class RoleSerializer(serializers.ModelSerializer):
@@ -110,6 +124,7 @@ class ActiveMembershipSiteSerializer(serializers.ModelSerializer):
 
 class ActiveMembershipSerializer(serializers.ModelSerializer):
     role = serializers.CharField(source="role.name", read_only=True)
+    role_label = serializers.SerializerMethodField()
     site = ActiveMembershipSiteSerializer(read_only=True)
     is_supervisor = serializers.SerializerMethodField()
 
@@ -118,6 +133,7 @@ class ActiveMembershipSerializer(serializers.ModelSerializer):
         fields = (
             "id",
             "role",
+            "role_label",
             "site",
             "is_supervisor",
             "is_active",
@@ -128,6 +144,9 @@ class ActiveMembershipSerializer(serializers.ModelSerializer):
 
     def get_is_supervisor(self, obj):
         return obj.role.name == Role.Name.SUPERVISOR
+
+    def get_role_label(self, obj):
+        return _role_label(obj.role.name)
 
 
 class InvitationTeamSerializer(serializers.ModelSerializer):
@@ -259,6 +278,7 @@ class PermitContextSerializer(serializers.Serializer):
 
 class MembershipListSerializer(serializers.ModelSerializer):
     role = serializers.CharField(source="role.name", read_only=True)
+    role_label = serializers.SerializerMethodField()
     site = ActiveMembershipSiteSerializer(read_only=True)
     is_supervisor = serializers.SerializerMethodField()
 
@@ -267,6 +287,7 @@ class MembershipListSerializer(serializers.ModelSerializer):
         fields = (
             "id",
             "role",
+            "role_label",
             "site",
             "is_supervisor",
             "is_active",
@@ -280,6 +301,9 @@ class MembershipListSerializer(serializers.ModelSerializer):
 
     def get_is_supervisor(self, obj):
         return obj.role.name == Role.Name.SUPERVISOR
+
+    def get_role_label(self, obj):
+        return _role_label(obj.role.name)
 
 
 class AuthSessionSerializer(serializers.Serializer):
@@ -317,6 +341,7 @@ class AuthSessionSerializer(serializers.Serializer):
                 else None
             ),
             "current_role": current_role,
+            "current_role_label": _role_label(current_role),
             "active_site_summary": active_site_summary,
             "permit_context": permit_context,
             "memberships": MembershipListSerializer(memberships, many=True).data,
@@ -430,6 +455,100 @@ class ChangePasswordSerializer(serializers.Serializer):
 
     def save(self, **kwargs):
         user = self.context["request"].user
+        user.set_password(self.validated_data["new_password"])
+        user.save(update_fields=("password", "updated_at"))
+        return user
+
+
+class CurrentUserProfileUpdateSerializer(serializers.Serializer):
+    full_name = serializers.CharField(max_length=150)
+
+    def validate_full_name(self, value):
+        trimmed = value.strip()
+        if not trimmed:
+            raise serializers.ValidationError("Full name cannot be blank.")
+        return trimmed
+
+    def save(self, **kwargs):
+        user = self.context["request"].user
+        user.full_name = self.validated_data["full_name"]
+        user.save(update_fields=("full_name", "updated_at"))
+        return user
+
+
+class ForgotPasswordSerializer(serializers.Serializer):
+    email = serializers.EmailField()
+
+    def validate_email(self, value):
+        return value.strip().lower()
+
+    def save(self, **kwargs):
+        request = self.context.get("request")
+        user = User.objects.filter(
+            email__iexact=self.validated_data["email"],
+            is_active=True,
+        ).first()
+        if user is None:
+            return None
+
+        uid = urlsafe_base64_encode(force_bytes(user.pk))
+        token = default_token_generator.make_token(user)
+        reset_endpoint = (
+            request.build_absolute_uri("/api/v1/auth/reset-password/")
+            if request is not None
+            else "/api/v1/auth/reset-password/"
+        )
+        message = (
+            "A password reset was requested for your ArchaeoFIX account.\n\n"
+            f"UID: {uid}\n"
+            f"Token: {token}\n"
+            f"Reset endpoint: {reset_endpoint}\n\n"
+            "Use these values with the reset-password API to set a new password."
+        )
+        send_mail(
+            subject="ArchaeoFIX password reset request",
+            message=message,
+            from_email=None,
+            recipient_list=[user.email],
+        )
+        return user
+
+
+class ResetPasswordSerializer(serializers.Serializer):
+    uid = serializers.CharField()
+    token = serializers.CharField()
+    new_password = serializers.CharField(min_length=8, write_only=True)
+    confirm_password = serializers.CharField(write_only=True)
+
+    def validate(self, attrs):
+        if attrs["new_password"] != attrs["confirm_password"]:
+            raise serializers.ValidationError(
+                {"confirm_password": "Passwords do not match."}
+            )
+
+        try:
+            user_id = force_str(urlsafe_base64_decode(attrs["uid"]))
+            user = User.objects.get(pk=user_id, is_active=True)
+        except (TypeError, ValueError, OverflowError, User.DoesNotExist) as exc:
+            raise serializers.ValidationError(
+                {"uid": "Password reset link is invalid or expired."}
+            ) from exc
+
+        if not default_token_generator.check_token(user, attrs["token"]):
+            raise serializers.ValidationError(
+                {"token": "Password reset link is invalid or expired."}
+            )
+
+        try:
+            validate_password(attrs["new_password"], user=user)
+        except DjangoValidationError as exc:
+            raise serializers.ValidationError({"new_password": list(exc.messages)}) from exc
+
+        attrs["user"] = user
+        return attrs
+
+    def save(self, **kwargs):
+        user = self.validated_data["user"]
         user.set_password(self.validated_data["new_password"])
         user.save(update_fields=("password", "updated_at"))
         return user

@@ -71,7 +71,15 @@ class _SignUpScreenState extends State<SignUpScreen> {
     }
 
     if (success) {
-      context.go(AppRoutes.home);
+      final user = authProvider.currentUser;
+      final destination = user?.hasActiveMembership != true
+          ? AppRoutes.noExcavationAccess
+          : user?.isSupervisor == true
+          ? AppRoutes.supervisorDashboard
+          : user?.isExpertArchaeologist == true
+          ? AppRoutes.expertDashboard
+          : AppRoutes.home;
+      context.go(destination);
       return;
     }
 

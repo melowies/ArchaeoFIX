@@ -37,12 +37,18 @@ class SupervisorHeaderBar extends StatelessWidget {
         alignment: Alignment.center,
         children: [
           Center(
-            child: Text(
-              title,
-              style: GoogleFonts.poppins(
-                color: SupervisorPalette.textPrimary,
-                fontSize: 18,
-                fontWeight: FontWeight.w700,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 56),
+              child: Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: GoogleFonts.poppins(
+                  color: SupervisorPalette.textPrimary,
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
             ),
           ),
@@ -223,85 +229,106 @@ class SupervisorPrimaryButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final enabled = onPressed != null;
-    return Opacity(
-      opacity: enabled ? 1 : 0.62,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          boxShadow: [
-            BoxShadow(
-              color: SupervisorPalette.shadow.withValues(alpha: 0.18),
-              blurRadius: 22,
-              offset: const Offset(0, 14),
-            ),
-          ],
-        ),
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            onTap: onPressed,
-            borderRadius: BorderRadius.circular(28),
-            child: Ink(
-              height: 58,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(28),
-                gradient: const LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    Color(0xFFD98358),
-                    SupervisorPalette.primary,
-                    SupervisorPalette.primaryDark,
-                  ],
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final enabled = onPressed != null;
+        final compact = constraints.maxWidth < 250;
+        final badgeSize = compact ? 30.0 : 34.0;
+        final iconSize = compact ? 16.0 : 18.0;
+        final labelSize = compact ? 14.8 : 16.4;
+        final horizontalPadding = compact ? 14.0 : 18.0;
+        final gap = compact ? 10.0 : 12.0;
+
+        return Opacity(
+          opacity: enabled ? 1 : 0.62,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              boxShadow: [
+                BoxShadow(
+                  color: SupervisorPalette.shadow.withValues(alpha: 0.18),
+                  blurRadius: 22,
+                  offset: const Offset(0, 14),
                 ),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 18),
-                child: Row(
-                  children: [
-                    Container(
-                      height: 34,
-                      width: 34,
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.12),
-                        shape: BoxShape.circle,
-                      ),
-                      alignment: Alignment.center,
-                      child: Icon(icon, size: 18, color: Colors.white),
+              ],
+            ),
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                onTap: onPressed,
+                borderRadius: BorderRadius.circular(28),
+                child: Ink(
+                  height: compact ? 56 : 58,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(28),
+                    gradient: const LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Color(0xFFD98358),
+                        SupervisorPalette.primary,
+                        SupervisorPalette.primaryDark,
+                      ],
                     ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        label,
-                        textAlign: TextAlign.center,
-                        style: GoogleFonts.poppins(
-                          color: Colors.white,
-                          fontSize: 16.4,
-                          fontWeight: FontWeight.w700,
+                  ),
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: horizontalPadding,
+                    ),
+                    child: Row(
+                      children: [
+                        Container(
+                          height: badgeSize,
+                          width: badgeSize,
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.12),
+                            shape: BoxShape.circle,
+                          ),
+                          alignment: Alignment.center,
+                          child: Icon(
+                            icon,
+                            size: iconSize,
+                            color: Colors.white,
+                          ),
                         ),
-                      ),
+                        SizedBox(width: gap),
+                        Expanded(
+                          child: Text(
+                            label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            softWrap: false,
+                            textAlign: TextAlign.center,
+                            style: GoogleFonts.poppins(
+                              color: Colors.white,
+                              fontSize: labelSize,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                        SizedBox(width: gap),
+                        Container(
+                          height: badgeSize,
+                          width: badgeSize,
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.12),
+                            shape: BoxShape.circle,
+                          ),
+                          alignment: Alignment.center,
+                          child: const Icon(
+                            Icons.arrow_forward_rounded,
+                            size: 18,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ],
                     ),
-                    Container(
-                      height: 34,
-                      width: 34,
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.12),
-                        shape: BoxShape.circle,
-                      ),
-                      alignment: Alignment.center,
-                      child: const Icon(
-                        Icons.arrow_forward_rounded,
-                        size: 18,
-                        color: Colors.white,
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
               ),
             ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }
@@ -329,6 +356,98 @@ class SupervisorTextButton extends StatelessWidget {
         overlayColor: SupervisorPalette.primary.withValues(alpha: 0.08),
       ),
       child: Text(label),
+    );
+  }
+}
+
+class SupervisorConfirmationDialog extends StatelessWidget {
+  const SupervisorConfirmationDialog({
+    super.key,
+    required this.title,
+    required this.message,
+    required this.confirmLabel,
+    required this.icon,
+    this.destructive = false,
+  });
+
+  final String title;
+  final String message;
+  final String confirmLabel;
+  final IconData icon;
+  final bool destructive;
+
+  @override
+  Widget build(BuildContext context) {
+    final accentColor = destructive
+        ? SupervisorPalette.primaryDark
+        : SupervisorPalette.primary;
+
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 22),
+      child: SupervisorSurfaceCard(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  height: 46,
+                  width: 46,
+                  decoration: BoxDecoration(
+                    color: accentColor.withValues(alpha: 0.10),
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  alignment: Alignment.center,
+                  child: Icon(icon, size: 22, color: accentColor),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    title,
+                    style: GoogleFonts.poppins(
+                      color: SupervisorPalette.textPrimary,
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            Text(
+              message,
+              style: GoogleFonts.poppins(
+                color: SupervisorPalette.textMuted,
+                fontSize: 12.6,
+                fontWeight: FontWeight.w500,
+                height: 1.5,
+              ),
+            ),
+            const SizedBox(height: 18),
+            Row(
+              children: [
+                Expanded(
+                  child: _SupervisorDialogButton(
+                    label: 'Cancel',
+                    onTap: () => Navigator.of(context).pop(false),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _SupervisorDialogButton(
+                    label: confirmLabel,
+                    filled: true,
+                    destructive: destructive,
+                    onTap: () => Navigator.of(context).pop(true),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -565,13 +684,13 @@ class SupervisorBottomNav extends StatelessWidget {
                   child: Padding(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 6,
-                      vertical: 8,
+                      vertical: 7,
                     ),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Container(
-                          padding: const EdgeInsets.all(9),
+                          padding: const EdgeInsets.all(8),
                           decoration: BoxDecoration(
                             color: i == activeIndex
                                 ? SupervisorPalette.primary.withValues(
@@ -591,11 +710,13 @@ class SupervisorBottomNav extends StatelessWidget {
                         const SizedBox(height: 5),
                         Text(
                           items[i].label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: GoogleFonts.poppins(
                             color: i == activeIndex
                                 ? SupervisorPalette.textPrimary
                                 : SupervisorPalette.textMuted,
-                            fontSize: 11.6,
+                            fontSize: 12.2,
                             fontWeight: i == activeIndex
                                 ? FontWeight.w700
                                 : FontWeight.w600,
@@ -608,6 +729,57 @@ class SupervisorBottomNav extends StatelessWidget {
               ),
             ),
         ],
+      ),
+    );
+  }
+}
+
+class _SupervisorDialogButton extends StatelessWidget {
+  const _SupervisorDialogButton({
+    required this.label,
+    required this.onTap,
+    this.filled = false,
+    this.destructive = false,
+  });
+
+  final String label;
+  final VoidCallback onTap;
+  final bool filled;
+  final bool destructive;
+
+  @override
+  Widget build(BuildContext context) {
+    final accentColor = destructive
+        ? SupervisorPalette.primaryDark
+        : SupervisorPalette.primary;
+
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(20),
+        child: Ink(
+          height: 48,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(20),
+            color: filled ? accentColor : Colors.white.withValues(alpha: 0.32),
+            border: Border.all(
+              color: filled
+                  ? accentColor
+                  : Colors.white.withValues(alpha: 0.88),
+            ),
+          ),
+          child: Center(
+            child: Text(
+              label,
+              style: GoogleFonts.poppins(
+                color: filled ? Colors.white : SupervisorPalette.textPrimary,
+                fontSize: 13.2,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }

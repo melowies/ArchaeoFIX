@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 import 'package:file_picker/file_picker.dart';
 
 import '../../../../core/constants/api_endpoints.dart';
+import '../../../../shared/models/unit_geometry.dart';
 import '../../../auth/data/models/user_model.dart';
 import '../models/supervisor_models.dart';
 
@@ -94,6 +95,41 @@ class SupervisorService {
     return UnitDirectoryData.fromJson(_map(response.data));
   }
 
+  Future<UnitSummaryItem> createUnit({
+    required String unitCode,
+    required String title,
+    required int teamId,
+    required String sector,
+    required String trench,
+    required String layer,
+    required String contextCode,
+    required UnitGeometry geometry,
+    String? description,
+    String? status,
+  }) async {
+    final normalizedDescription = description?.trim();
+    final normalizedStatus = status?.trim();
+
+    final response = await _dio.post(
+      ApiEndpoints.currentSiteUnits,
+      data: {
+        'unit_code': unitCode,
+        'title': title,
+        'team_id': teamId,
+        'sector': sector,
+        'trench': trench,
+        'layer': layer,
+        'context_code': contextCode,
+        ...geometry.toRequestPayload(),
+        if (normalizedDescription != null && normalizedDescription.isNotEmpty)
+          'description': normalizedDescription,
+        if (normalizedStatus != null && normalizedStatus.isNotEmpty)
+          'status': normalizedStatus,
+      },
+    );
+    return UnitSummaryItem.fromJson(_map(_map(response.data)['unit']));
+  }
+
   Future<UnitDetailData> fetchUnitDetail(int unitId) async {
     final response = await _dio.get(ApiEndpoints.currentSiteUnitDetail(unitId));
     return UnitDetailData.fromJson(_map(response.data));
@@ -110,6 +146,7 @@ class SupervisorService {
     String? title,
     String? description,
     String? status,
+    UnitGeometry? geometry,
   }) async {
     final payload = <String, dynamic>{};
     if (unitCode != null) {
@@ -138,6 +175,9 @@ class SupervisorService {
     }
     if (status != null) {
       payload['status'] = status;
+    }
+    if (geometry != null) {
+      payload.addAll(geometry.toRequestPayload());
     }
 
     final response = await _dio.patch(

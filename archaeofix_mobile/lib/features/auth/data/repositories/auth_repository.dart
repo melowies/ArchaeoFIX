@@ -77,6 +77,14 @@ class AuthRepository {
     return _authService.getCurrentUser();
   }
 
+  Future<User> updateProfile({required String fullName}) {
+    return _authService.updateProfile(fullName: fullName);
+  }
+
+  Future<void> requestPasswordReset({required String email}) {
+    return _authService.requestPasswordReset(email: email);
+  }
+
   Future<void> changePassword({
     required String currentPassword,
     required String newPassword,

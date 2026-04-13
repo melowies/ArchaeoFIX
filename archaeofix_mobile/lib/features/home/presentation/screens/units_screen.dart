@@ -6,10 +6,12 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../app/router/app_routes.dart';
+import '../../../../shared/widgets/unit_map.dart';
 import '../../data/models/supervisor_models.dart';
 import '../../data/repositories/supervisor_repository.dart';
 import '../../providers/supervisor_refresh_notifier.dart';
 import '../widgets/supervisor_ui.dart';
+import 'create_unit_screen.dart';
 import 'unit_detail_screen.dart';
 
 class UnitsPage extends StatefulWidget {
@@ -67,7 +69,7 @@ class _UnitsPageState extends State<UnitsPage> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && mounted) {
-      unawaited(_refresh(errorMessage: 'Could not reload units right now.'));
+      unawaited(_refresh(errorMessage: null));
     }
   }
 
@@ -82,9 +84,7 @@ class _UnitsPageState extends State<UnitsPage> with WidgetsBindingObserver {
 
     _unitsRevision = notifier.unitsRevision;
     _siteContextRevision = notifier.siteContextRevision;
-    unawaited(
-      _refresh(errorMessage: 'Could not reload the latest unit updates.'),
-    );
+    unawaited(_refresh(errorMessage: null));
   }
 
   Future<UnitDirectoryData> _load() {
@@ -100,6 +100,7 @@ class _UnitsPageState extends State<UnitsPage> with WidgetsBindingObserver {
         return;
       }
       setState(() => _future = Future<UnitDirectoryData>.value(data));
+      ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
     } catch (_) {
       if (errorMessage != null && errorMessage.isNotEmpty) {
         _showRefreshError(errorMessage);
@@ -130,6 +131,7 @@ class _UnitsPageState extends State<UnitsPage> with WidgetsBindingObserver {
                   trench: updatedUnit.trench,
                   layer: updatedUnit.layer,
                   contextCode: updatedUnit.contextCode,
+                  geometry: updatedUnit.geometry,
                   locationLabel: '',
                 )
               : unit,
@@ -140,10 +142,46 @@ class _UnitsPageState extends State<UnitsPage> with WidgetsBindingObserver {
       _future = Future<UnitDirectoryData>.value(
         UnitDirectoryData(
           site: current.site,
+          permissions: current.permissions,
           summary: _buildSummary(updatedUnits),
+          teams: current.teams,
           units: updatedUnits,
         ),
       );
+    });
+  }
+
+  Future<void> _applyCreatedUnit(UnitSummaryItem createdUnit) async {
+    final current = await _future;
+    if (!mounted) {
+      return;
+    }
+
+    final updatedUnits = [...current.units, createdUnit]
+      ..sort(
+        (left, right) =>
+            left.unitCode.toLowerCase().compareTo(right.unitCode.toLowerCase()),
+      );
+
+    final visibleWithCurrentFilters = _filteredUnits(
+      updatedUnits,
+    ).any((unit) => unit.id == createdUnit.id);
+
+    setState(() {
+      _future = Future<UnitDirectoryData>.value(
+        UnitDirectoryData(
+          site: current.site,
+          permissions: current.permissions,
+          summary: _buildSummary(updatedUnits),
+          teams: current.teams,
+          units: updatedUnits,
+        ),
+      );
+      if (!visibleWithCurrentFilters) {
+        _query = '';
+        _selectedFilter = _UnitFilter.all;
+        _searchController.clear();
+      }
     });
   }
 
@@ -199,8 +237,44 @@ class _UnitsPageState extends State<UnitsPage> with WidgetsBindingObserver {
         }
         unawaited(_refresh(errorMessage: null));
       } else {
-        await _refresh(errorMessage: 'Could not reload units right now.');
+        await _refresh(errorMessage: null);
       }
+    }
+  }
+
+  Future<void> _openCreateUnit(UnitDirectoryData data) async {
+    final createdUnit = await Navigator.of(context).push<UnitSummaryItem>(
+      MaterialPageRoute(
+        builder: (context) => CreateUnitPage(
+          site: data.site,
+          teams: data.teams,
+          existingUnits: data.units,
+        ),
+      ),
+    );
+
+    if (!mounted || createdUnit == null) {
+      return;
+    }
+
+    try {
+      await _applyCreatedUnit(createdUnit);
+      if (!mounted) {
+        return;
+      }
+      context.read<SupervisorRefreshNotifier>().markUnitsChanged();
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text('${createdUnit.unitCode} created successfully.'),
+          ),
+        );
+    } catch (_) {
+      _showRefreshError(
+        'The unit was created, but the list could not refresh locally.',
+      );
+      unawaited(_refresh(errorMessage: null));
     }
   }
 
@@ -297,6 +371,9 @@ class _UnitsPageState extends State<UnitsPage> with WidgetsBindingObserver {
                 }
 
                 final filteredUnits = _filteredUnits(data.units);
+                final activeUnits = data.units
+                    .where((unit) => unit.status.toLowerCase() == 'active')
+                    .toList(growable: false);
 
                 return RefreshIndicator(
                   color: SupervisorPalette.primary,
@@ -324,7 +401,18 @@ class _UnitsPageState extends State<UnitsPage> with WidgetsBindingObserver {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                SupervisorHeaderBar(title: 'Units'),
+                                SupervisorHeaderBar(
+                                  title: 'Units',
+                                  trailing: data.permissions.canManageUnits
+                                      ? _CreateUnitHeaderButton(
+                                          label: compact
+                                              ? 'Add Unit'
+                                              : 'Create Unit',
+                                          onPressed: () =>
+                                              _openCreateUnit(data),
+                                        )
+                                      : null,
+                                ),
                                 SizedBox(height: compact ? 14 : 16),
                                 Text(
                                   'Browse excavation units and continue live site operations.',
@@ -356,11 +444,69 @@ class _UnitsPageState extends State<UnitsPage> with WidgetsBindingObserver {
                                   },
                                 ),
                                 const SizedBox(height: 12),
+                                if (data.units.isNotEmpty) ...[
+                                  SupervisorSurfaceCard(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        const SupervisorSectionLabel(
+                                          title: 'Map Overview',
+                                        ),
+                                        const SizedBox(height: 8),
+                                        Text(
+                                          'Tap a mapped unit to open its detail directly from the site overview.',
+                                          style: GoogleFonts.poppins(
+                                            color: SupervisorPalette.textMuted,
+                                            fontSize: 12.2,
+                                            fontWeight: FontWeight.w500,
+                                            height: 1.45,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 12),
+                                        UnitMapBrowser(
+                                          units: activeUnits
+                                              .map(
+                                                (unit) => UnitMapItem(
+                                                  id: '${unit.id}',
+                                                  code: unit.unitCode,
+                                                  title: unit.title,
+                                                  geometry: unit.geometry,
+                                                  contextCode: unit.contextCode,
+                                                  statusLabel: unit.statusLabel,
+                                                  note: unit.description,
+                                                ),
+                                              )
+                                              .toList(growable: false),
+                                          onUnitSelected: (unitItem) {
+                                            UnitSummaryItem? tappedUnit;
+                                            for (final unit in activeUnits) {
+                                              if (unit.id.toString() ==
+                                                  unitItem.id) {
+                                                tappedUnit = unit;
+                                                break;
+                                              }
+                                            }
+                                            if (tappedUnit != null) {
+                                              unawaited(
+                                                _openUnitDetail(tappedUnit),
+                                              );
+                                            }
+                                          },
+                                          emptyMessage:
+                                              'No units in the current result set have map geometry yet.',
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(height: 12),
+                                ],
                                 if (data.units.isEmpty)
-                                  const SupervisorEmptyState(
+                                  SupervisorEmptyState(
                                     title: 'No excavation units available',
-                                    message:
-                                        'Units will appear here once they are created on the backend.',
+                                    message: data.permissions.canManageUnits
+                                        ? 'Create the first unit for this site to start tracking live excavation work.'
+                                        : 'Units will appear here once they are created for the active site.',
                                   )
                                 else if (filteredUnits.isEmpty)
                                   const SupervisorEmptyState(
@@ -577,6 +723,53 @@ class _FilterBar extends StatelessWidget {
     _UnitFilter.inReview => 'In Review',
     _UnitFilter.archived => 'Archived',
   };
+}
+
+class _CreateUnitHeaderButton extends StatelessWidget {
+  const _CreateUnitHeaderButton({required this.label, required this.onPressed});
+
+  final String label;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onPressed,
+        borderRadius: BorderRadius.circular(18),
+        child: Ink(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            color: SupervisorPalette.primary.withValues(alpha: 0.14),
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: SupervisorPalette.primary.withValues(alpha: 0.16),
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Icons.add_rounded,
+                size: 16,
+                color: SupervisorPalette.primary,
+              ),
+              const SizedBox(width: 6),
+              Text(
+                label,
+                style: GoogleFonts.poppins(
+                  color: SupervisorPalette.primaryDark,
+                  fontSize: 12.1,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _FilterChip extends StatelessWidget {

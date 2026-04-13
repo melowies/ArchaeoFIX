@@ -1,4 +1,5 @@
 import uuid
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 from django.core.exceptions import ValidationError
@@ -6,6 +7,117 @@ from django.db import models
 from django.utils import timezone
 
 from apps.common.models import BaseModel
+
+
+_MAP_COORDINATE_QUANTIZER = Decimal("0.000001")
+_LATITUDE_MIN = Decimal("-90")
+_LATITUDE_MAX = Decimal("90")
+_LONGITUDE_MIN = Decimal("-180")
+_LONGITUDE_MAX = Decimal("180")
+
+
+def _normalize_decimal_coordinate(value, *, field_name, minimum, maximum):
+    if value in (None, ""):
+        return None
+
+    try:
+        coordinate = Decimal(str(value))
+    except (InvalidOperation, TypeError, ValueError):
+        raise ValidationError({field_name: "Enter a valid coordinate value."})
+
+    if coordinate < minimum or coordinate > maximum:
+        raise ValidationError(
+            {field_name: f"Coordinate must be between {minimum} and {maximum}."}
+        )
+
+    return coordinate.quantize(_MAP_COORDINATE_QUANTIZER)
+
+
+def normalize_work_unit_geometry(center_latitude, center_longitude, boundary_points):
+    normalized_center_latitude = _normalize_decimal_coordinate(
+        center_latitude,
+        field_name="center_latitude",
+        minimum=_LATITUDE_MIN,
+        maximum=_LATITUDE_MAX,
+    )
+    normalized_center_longitude = _normalize_decimal_coordinate(
+        center_longitude,
+        field_name="center_longitude",
+        minimum=_LONGITUDE_MIN,
+        maximum=_LONGITUDE_MAX,
+    )
+
+    if bool(normalized_center_latitude is None) != bool(normalized_center_longitude is None):
+        raise ValidationError(
+            {
+                "center_latitude": "Center latitude and longitude must be provided together.",
+                "center_longitude": "Center latitude and longitude must be provided together.",
+            }
+        )
+
+    if boundary_points in (None, ""):
+        normalized_boundary_points = []
+    else:
+        if not isinstance(boundary_points, list):
+            raise ValidationError(
+                {"boundary_points": "Boundary points must be provided as a list."}
+            )
+
+        normalized_boundary_points = []
+        for index, point in enumerate(boundary_points):
+            if not isinstance(point, dict):
+                raise ValidationError(
+                    {
+                        "boundary_points": (
+                            "Each boundary point must include latitude and longitude values."
+                        )
+                    }
+                )
+
+            latitude = _normalize_decimal_coordinate(
+                point.get("latitude", point.get("lat")),
+                field_name=f"boundary_points[{index}].latitude",
+                minimum=_LATITUDE_MIN,
+                maximum=_LATITUDE_MAX,
+            )
+            longitude = _normalize_decimal_coordinate(
+                point.get("longitude", point.get("lng")),
+                field_name=f"boundary_points[{index}].longitude",
+                minimum=_LONGITUDE_MIN,
+                maximum=_LONGITUDE_MAX,
+            )
+
+            if latitude is None or longitude is None:
+                raise ValidationError(
+                    {
+                        "boundary_points": (
+                            "Each boundary point must include both latitude and longitude."
+                        )
+                    }
+                )
+
+            normalized_boundary_points.append(
+                {
+                    "latitude": float(latitude),
+                    "longitude": float(longitude),
+                }
+            )
+
+    if normalized_boundary_points and len(normalized_boundary_points) < 3:
+        raise ValidationError(
+            {"boundary_points": "Boundary polygons must include at least three points."}
+        )
+
+    if normalized_boundary_points and normalized_center_latitude is None:
+        raise ValidationError(
+            {"boundary_points": "Boundary points require a center point for the unit."}
+        )
+
+    return (
+        normalized_center_latitude,
+        normalized_center_longitude,
+        normalized_boundary_points,
+    )
 
 
 def permit_upload_to(instance, filename):
@@ -139,6 +251,19 @@ class WorkUnit(BaseModel):
     context_code = models.CharField(max_length=100)
     qr_value = models.CharField(max_length=255, unique=True)
     description = models.TextField(blank=True)
+    center_latitude = models.DecimalField(
+        max_digits=9,
+        decimal_places=6,
+        null=True,
+        blank=True,
+    )
+    center_longitude = models.DecimalField(
+        max_digits=9,
+        decimal_places=6,
+        null=True,
+        blank=True,
+    )
+    boundary_points = models.JSONField(default=list, blank=True)
     status = models.CharField(
         max_length=20,
         choices=Status.choices,
@@ -153,8 +278,26 @@ class WorkUnit(BaseModel):
     def clean(self):
         if self.team_id and self.site_id and self.team.site_id != self.site_id:
             raise ValidationError("Selected team must belong to the same site as the work unit.")
+        (
+            self.center_latitude,
+            self.center_longitude,
+            self.boundary_points,
+        ) = normalize_work_unit_geometry(
+            self.center_latitude,
+            self.center_longitude,
+            self.boundary_points,
+        )
 
     def save(self, *args, **kwargs):
+        (
+            self.center_latitude,
+            self.center_longitude,
+            self.boundary_points,
+        ) = normalize_work_unit_geometry(
+            self.center_latitude,
+            self.center_longitude,
+            self.boundary_points,
+        )
         self.is_active = self.status == self.Status.ACTIVE
         return super().save(*args, **kwargs)
 
@@ -239,6 +382,40 @@ class WorkUnitAssignment(BaseModel):
         return f"{self.work_unit.unit_code} - {self.user.email} ({self.assignment_role})"
 
 
+class ContextLocus(BaseModel):
+    site = models.ForeignKey(
+        ExcavationSite,
+        related_name="context_loci",
+        on_delete=models.PROTECT,
+    )
+    work_unit = models.ForeignKey(
+        WorkUnit,
+        related_name="context_loci",
+        on_delete=models.CASCADE,
+    )
+    code = models.CharField(max_length=100)
+    title = models.CharField(max_length=200, blank=True)
+    description = models.TextField(blank=True)
+
+    class Meta:
+        ordering = ("work_unit__unit_code", "code")
+        constraints = [
+            models.UniqueConstraint(
+                fields=("site", "work_unit", "code"),
+                name="unique_context_locus_per_unit",
+            )
+        ]
+
+    def clean(self):
+        if self.work_unit_id and self.site_id and self.work_unit.site_id != self.site_id:
+            raise ValidationError(
+                "Selected work unit must belong to the same site as the context/locus."
+            )
+
+    def __str__(self):
+        return f"{self.work_unit.unit_code} - {self.code}"
+
+
 class FindSpot(BaseModel):
     class InputMethod(models.TextChoices):
         QR = "QR", "QR"
@@ -256,6 +433,16 @@ class FindSpot(BaseModel):
         null=True,
         blank=True,
     )
+    context_locus = models.ForeignKey(
+        "fieldwork.ContextLocus",
+        related_name="find_spots",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+    )
+    spot_code = models.CharField(max_length=100, blank=True)
+    title = models.CharField(max_length=200, blank=True)
+    operational_note = models.CharField(max_length=255, blank=True)
     input_method = models.CharField(max_length=20, choices=InputMethod.choices)
     qr_value = models.CharField(max_length=255, blank=True)
     sector = models.CharField(max_length=100, blank=True)
@@ -272,6 +459,24 @@ class FindSpot(BaseModel):
         if self.work_unit_id and self.site_id and self.work_unit.site_id != self.site_id:
             raise ValidationError("Selected work unit must belong to the same site as find spot.")
 
+        if (
+            self.context_locus_id
+            and self.site_id
+            and self.context_locus.site_id != self.site_id
+        ):
+            raise ValidationError(
+                "Selected context/locus must belong to the same site as find spot."
+            )
+
+        if (
+            self.work_unit_id
+            and self.context_locus_id
+            and self.context_locus.work_unit_id != self.work_unit_id
+        ):
+            raise ValidationError(
+                "Selected context/locus must belong to the selected work unit."
+            )
+
         if self.input_method == self.InputMethod.QR and not self.qr_value:
             raise ValidationError("qr_value is required when input_method is QR.")
 
@@ -281,5 +486,104 @@ class FindSpot(BaseModel):
             )
 
     def __str__(self):
-        location = self.manual_description if self.manual_description else self.qr_value
+        location = self.spot_code or self.title or (
+            self.manual_description if self.manual_description else self.qr_value
+        )
         return f"{self.site.site_code} - {location or self.id}"
+
+
+class QrTag(BaseModel):
+    class TargetType(models.TextChoices):
+        UNIT = "UNIT", "Unit"
+        CONTEXT_LOCUS = "CONTEXT_LOCUS", "Context / Locus"
+        FIND_SPOT = "FIND_SPOT", "Find Spot"
+
+    site = models.ForeignKey(
+        ExcavationSite,
+        related_name="qr_tags",
+        on_delete=models.PROTECT,
+    )
+    work_unit = models.ForeignKey(
+        WorkUnit,
+        related_name="qr_tags",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+    )
+    context_locus = models.ForeignKey(
+        ContextLocus,
+        related_name="qr_tags",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+    )
+    find_spot = models.ForeignKey(
+        FindSpot,
+        related_name="qr_tags",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+    )
+    target_type = models.CharField(max_length=30, choices=TargetType.choices)
+    qr_value = models.CharField(max_length=255, unique=True)
+    label = models.CharField(max_length=120)
+    description = models.CharField(max_length=255, blank=True)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ("site__name", "target_type", "label", "qr_value")
+
+    def clean(self):
+        related_site_ids = {
+            value
+            for value in (
+                self.work_unit.site_id if self.work_unit_id else None,
+                self.context_locus.site_id if self.context_locus_id else None,
+                self.find_spot.site_id if self.find_spot_id else None,
+            )
+            if value is not None
+        }
+        if self.site_id and related_site_ids and related_site_ids != {self.site_id}:
+            raise ValidationError("QR tag relations must belong to the same site.")
+
+        if self.target_type == self.TargetType.UNIT and not self.work_unit_id:
+            raise ValidationError("work_unit is required for UNIT QR tags.")
+
+        if (
+            self.target_type == self.TargetType.CONTEXT_LOCUS
+            and not self.context_locus_id
+        ):
+            raise ValidationError("context_locus is required for CONTEXT_LOCUS QR tags.")
+
+        if self.target_type == self.TargetType.FIND_SPOT and not self.find_spot_id:
+            raise ValidationError("find_spot is required for FIND_SPOT QR tags.")
+
+        if (
+            self.context_locus_id
+            and self.work_unit_id
+            and self.context_locus.work_unit_id != self.work_unit_id
+        ):
+            raise ValidationError(
+                "Selected context/locus must belong to the selected work unit."
+            )
+
+        if (
+            self.find_spot_id
+            and self.work_unit_id
+            and self.find_spot.work_unit_id
+            and self.find_spot.work_unit_id != self.work_unit_id
+        ):
+            raise ValidationError("Selected find spot must belong to the selected work unit.")
+
+        if (
+            self.find_spot_id
+            and self.context_locus_id
+            and self.find_spot.context_locus_id
+            and self.find_spot.context_locus_id != self.context_locus_id
+        ):
+            raise ValidationError(
+                "Selected find spot must belong to the selected context/locus."
+            )
+
+    def __str__(self):
+        return f"{self.site.site_code} - {self.label}"

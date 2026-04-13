@@ -62,6 +62,23 @@ def get_memberships_for_user(user):
     )
 
 
+def get_membership_switch_block_reason(membership):
+    if not membership.is_active:
+        return "Only active memberships can be selected."
+
+    site_status = get_effective_site_status(membership.site)
+    if site_status == membership.site.Status.PENDING_APPROVAL:
+        return "Pending approval sites cannot be selected."
+    if site_status == membership.site.Status.EXPIRED:
+        return "Expired sites cannot be selected."
+
+    return None
+
+
+def can_switch_to_membership(membership):
+    return get_membership_switch_block_reason(membership) is None
+
+
 def switch_active_membership(user, membership):
     if not getattr(user, "is_authenticated", False) or not getattr(user, "pk", None):
         raise PermissionDenied("Authentication is required to switch sites.")
@@ -69,8 +86,9 @@ def switch_active_membership(user, membership):
     if membership.user_id != user.id:
         raise PermissionDenied("You can only switch to your own site memberships.")
 
-    if not membership.is_active:
-        raise ValidationError({"membership_id": "Only active memberships can be selected."})
+    block_reason = get_membership_switch_block_reason(membership)
+    if block_reason is not None:
+        raise ValidationError({"membership_id": block_reason})
 
     user.active_membership = membership
     user.save(update_fields=("active_membership", "updated_at"))
@@ -97,6 +115,37 @@ def require_active_supervisor_membership(user, site=None):
     if site is not None and active_membership.site_id != site.id:
         raise PermissionDenied(
             "You can only manage onboarding for your active supervisor site."
+        )
+
+    return active_membership
+
+
+def require_active_expert_membership(user, site=None):
+    active_membership = get_active_membership_for_user(user)
+    if (
+        active_membership is None
+        or active_membership.role.name != Role.Name.EXPERT_ARCHAEOLOGIST
+    ):
+        raise PermissionDenied(
+            "Only the active site expert archaeologist can perform this action."
+        )
+
+    if site is not None and active_membership.site_id != site.id:
+        raise PermissionDenied(
+            "You can only manage expert review for your active expert site."
+        )
+
+    return active_membership
+
+
+def require_active_field_staff_membership(user, site=None):
+    active_membership = get_active_membership_for_user(user)
+    if active_membership is None or active_membership.role.name != Role.Name.FIELD_STAFF:
+        raise PermissionDenied("Only active field staff can perform this action.")
+
+    if site is not None and active_membership.site_id != site.id:
+        raise PermissionDenied(
+            "You can only manage field records for your active field site."
         )
 
     return active_membership

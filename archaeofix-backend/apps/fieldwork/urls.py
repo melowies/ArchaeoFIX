@@ -1,8 +1,10 @@
 from rest_framework.routers import DefaultRouter
 
 from .views import (
+	ContextLocusViewSet,
 	ExcavationSiteViewSet,
 	FindSpotViewSet,
+	QrTagViewSet,
 	TeamViewSet,
 	WorkUnitAssignmentViewSet,
 	WorkUnitViewSet,
@@ -17,6 +19,8 @@ router.register(
 	WorkUnitAssignmentViewSet,
 	basename="work-unit-assignment",
 )
+router.register("context-loci", ContextLocusViewSet, basename="context-locus")
 router.register("find-spots", FindSpotViewSet, basename="find-spot")
+router.register("qr-tags", QrTagViewSet, basename="qr-tag")
 
 urlpatterns = router.urls

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 
+import '../../../../shared/widgets/unit_map.dart';
 import '../../data/models/supervisor_models.dart';
 import '../../data/repositories/supervisor_repository.dart';
 import '../../providers/supervisor_refresh_notifier.dart';
@@ -96,8 +97,22 @@ class _UnitDetailPageState extends State<UnitDetailPage> {
   }
 
   Future<void> _editUnit(UnitDetailRecord unit) async {
+    List<UnitSummaryItem> referenceUnits = const [];
+    try {
+      final directory = await context
+          .read<SupervisorRepository>()
+          .fetchUnits();
+      referenceUnits = directory.units;
+    } catch (_) {}
+    if (!mounted) {
+      return;
+    }
+
     final draft = await Navigator.of(context).push<UnitEditDraft>(
-      MaterialPageRoute(builder: (context) => EditUnitPage(unit: unit)),
+      MaterialPageRoute(
+        builder: (context) =>
+            EditUnitPage(unit: unit, referenceUnits: referenceUnits),
+      ),
     );
     if (draft == null || !mounted) {
       return;
@@ -114,6 +129,7 @@ class _UnitDetailPageState extends State<UnitDetailPage> {
         qrValue: draft.qrValue,
         title: draft.title,
         description: draft.description,
+        geometry: draft.geometry,
       ),
       'Unit details updated.',
     );
@@ -468,6 +484,50 @@ class _UnitDetailContent extends StatelessWidget {
             ),
           ],
         ),
+        const SizedBox(height: 14),
+        const SupervisorSectionLabel(title: 'Map Location'),
+        const SizedBox(height: 8),
+        if (!detail.unit.hasMapGeometry)
+          const SupervisorEmptyState(
+            title: 'No mapped unit location yet',
+            message:
+                'This unit does not have a saved map center or boundary polygon.',
+            icon: Icons.map_outlined,
+          )
+        else
+          SupervisorSurfaceCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Saved center point and boundary overview.',
+                  style: GoogleFonts.poppins(
+                    color: SupervisorPalette.textMuted,
+                    fontSize: 12.2,
+                    fontWeight: FontWeight.w500,
+                    height: 1.45,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                UnitMapBrowser(
+                  units: [
+                    UnitMapItem(
+                      id: '${detail.unit.id}',
+                      code: detail.unit.unitCode,
+                      title: detail.unit.title,
+                      geometry: detail.unit.geometry,
+                      contextCode: detail.unit.contextCode,
+                      statusLabel: detail.unit.statusLabel,
+                      note: detail.unit.description,
+                    ),
+                  ],
+                  selectedUnitId: '${detail.unit.id}',
+                  focusOnSelectedUnit: true,
+                  emptyMessage: 'No map geometry is available for this unit.',
+                ),
+              ],
+            ),
+          ),
         const SizedBox(height: 14),
         const SupervisorSectionLabel(title: 'Management Actions'),
         const SizedBox(height: 8),

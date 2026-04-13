@@ -4,8 +4,12 @@ from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 
 from apps.common.permissions import IsAuthenticatedReadOnlyOrFragmentEditor
 
-from .models import CeramicFragment, FragmentImage
-from .serializers import CeramicFragmentSerializer, FragmentImageSerializer
+from .models import CeramicFragment, FragmentActivity, FragmentImage
+from .serializers import (
+    CeramicFragmentSerializer,
+    FragmentActivitySerializer,
+    FragmentImageSerializer,
+)
 
 
 class CeramicFragmentViewSet(viewsets.ModelViewSet):
@@ -71,3 +75,31 @@ class FragmentImageViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         serializer.save(uploaded_by=self.request.user)
+
+
+class FragmentActivityViewSet(viewsets.ReadOnlyModelViewSet):
+    serializer_class = FragmentActivitySerializer
+    permission_classes = (IsAuthenticatedReadOnlyOrFragmentEditor,)
+    filter_backends = (SearchFilter, OrderingFilter)
+    search_fields = (
+        "fragment__fragment_code",
+        "action",
+        "description",
+        "actor__email",
+    )
+    ordering_fields = ("created_at", "updated_at")
+
+    def get_queryset(self):
+        queryset = FragmentActivity.objects.select_related("fragment", "site", "actor")
+        site_id = self.request.query_params.get("site")
+        fragment_id = self.request.query_params.get("fragment")
+        action = self.request.query_params.get("action")
+
+        if site_id:
+            queryset = queryset.filter(site_id=site_id)
+        if fragment_id:
+            queryset = queryset.filter(fragment_id=fragment_id)
+        if action:
+            queryset = queryset.filter(action=action)
+
+        return queryset

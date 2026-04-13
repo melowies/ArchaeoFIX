@@ -16,7 +16,10 @@ env = environ.Env(
 )
 environ.Env.read_env(ROOT_DIR / ".env")
 
-SECRET_KEY = env("DJANGO_SECRET_KEY", default="unsafe-default-secret-key")
+SECRET_KEY = env(
+    "DJANGO_SECRET_KEY",
+    default="unsafe-default-secret-key-change-before-production-archaeofix",
+)
 DEBUG = env("DJANGO_DEBUG")
 
 ALLOWED_HOSTS = env.list("DJANGO_ALLOWED_HOSTS", default=["127.0.0.1", "localhost"])

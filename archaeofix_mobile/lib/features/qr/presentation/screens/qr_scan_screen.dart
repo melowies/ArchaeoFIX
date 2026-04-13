@@ -5,7 +5,17 @@ import '../../../../core/constants/app_spacing.dart';
 import '../../../../shared/widgets/app_scaffold.dart';
 
 class QrScanScreen extends StatefulWidget {
-  const QrScanScreen({super.key});
+  const QrScanScreen({
+    super.key,
+    this.title = 'QR Scan',
+    this.description =
+        'Scan a QR tag and capture its value for a future site or fragment lookup flow.',
+    this.autoCloseOnDetect = false,
+  });
+
+  final String title;
+  final String description;
+  final bool autoCloseOnDetect;
 
   @override
   State<QrScanScreen> createState() => _QrScanScreenState();
@@ -32,7 +42,7 @@ class _QrScanScreenState extends State<QrScanScreen> {
   @override
   Widget build(BuildContext context) {
     return AppScaffold(
-      title: 'QR scan',
+      title: widget.title,
       actions: [
         IconButton(
           tooltip: 'Scan again',
@@ -45,7 +55,7 @@ class _QrScanScreenState extends State<QrScanScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Scan a QR tag and capture its value for a future site or fragment lookup flow.',
+            widget.description,
             style: Theme.of(context).textTheme.bodyLarge,
           ),
           const SizedBox(height: AppSpacing.large),
@@ -69,29 +79,45 @@ class _QrScanScreenState extends State<QrScanScreen> {
                   });
 
                   await _scannerController.stop();
+                  if (!context.mounted || !widget.autoCloseOnDetect) {
+                    return;
+                  }
+
+                  Navigator.of(context).pop(rawValue);
                 },
               ),
             ),
           ),
           const SizedBox(height: AppSpacing.large),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(AppSpacing.medium),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Scanned value',
-                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
+          if (widget.autoCloseOnDetect && _scannedValue == null)
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(AppSpacing.medium),
+                child: Text(
+                  'Camera permission may be requested before scanning starts.',
+                  style: Theme.of(context).textTheme.bodyMedium,
+                ),
+              ),
+            )
+          else
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(AppSpacing.medium),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Scanned value',
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: AppSpacing.small),
-                  SelectableText(_scannedValue ?? 'No QR code scanned yet.'),
-                ],
+                    const SizedBox(height: AppSpacing.small),
+                    SelectableText(_scannedValue ?? 'No QR code scanned yet.'),
+                  ],
+                ),
               ),
             ),
-          ),
         ],
       ),
     );

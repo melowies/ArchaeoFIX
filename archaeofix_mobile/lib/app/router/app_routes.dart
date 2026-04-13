@@ -3,7 +3,7 @@ abstract final class AppRoutes {
   static const login = '/login';
   static const signup = '/signup';
   static const forgotPassword = '/forgot-password';
-  static const setupExcavationAccess = '/setup-excavation-access';
+  static const noExcavationAccess = '/no-excavation-access';
   static const supervisorDashboard = '/supervisor-dashboard';
   static const team = '/team';
   static const units = '/units';
@@ -17,9 +17,24 @@ abstract final class AppRoutes {
   static const changePassword = '/change-password';
   static const accessDetails = '/access-details';
   static const home = '/home';
-  static const fragments = '/fragments';
-  static const fragmentAdd = '/fragments/add';
-  static const upload = '/upload';
-  static const qr = '/qr';
+  static const expertDashboard = '/expert/dashboard';
+  static const expertQueue = '/expert/queue';
+  static const expertActivity = '/expert/activity';
+  static const expertSettings = '/expert/settings';
+  static const expertSettingsChangePassword =
+      '/expert/settings/change-password';
+  static const expertFragmentDetail = '/expert/fragment';
+  static const expertSuggestedMatches = '/expert/matches';
+  static const expertComparison = '/expert/comparison';
+  static const expertDecisionPanel = '/expert/decision';
+  static const fieldRecords = '/field/records';
+  static const fieldUnits = '/field/units';
+  static const fieldUnitWorkspace = '/field/units/workspace';
+  static const fieldQrScan = '/field/scan-qr';
+  static const fieldManualLocation = '/field/manual-location';
+  static const fieldAddFragment = '/field/add-fragment';
+  static const fieldUploadPhotos = '/field/upload-photos';
   static const settings = '/settings';
+  static const settingsAccount = '/settings/account';
+  static const settingsChangePassword = '/settings/account/change-password';
 }

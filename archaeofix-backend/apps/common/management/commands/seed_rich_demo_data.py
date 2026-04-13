@@ -6,11 +6,13 @@ from django.db.migrations.recorder import MigrationRecorder
 from django.utils import timezone
 
 from apps.accounts.models import Role, SiteInvitation, SiteMembership, User
-from apps.ceramics.models import CeramicFragment, FragmentImage
+from apps.ceramics.models import CeramicFragment, FragmentActivity, FragmentImage
 from apps.fieldwork.models import (
+    ContextLocus,
     ExcavationSite,
     FindSpot,
     PermitRenewalRequest,
+    QrTag,
     Team,
     WorkUnit,
     WorkUnitAssignment,
@@ -27,8 +29,9 @@ def _role_display(role_name):
 
 class Command(BaseCommand):
     help = (
-        "Seed a rich supervisor-focused demo dataset with multi-site memberships, "
-        "mixed permit states, invitations, units, assignments, and fragment activity. "
+        "Seed a rich demo dataset with multi-site memberships, mixed permit "
+        "states, supervisor coverage, field staff assignments, fragment "
+        "activity, and realistic mobile-ready field data. "
         "Use --reset to wipe existing domain data first."
     )
 
@@ -45,10 +48,12 @@ class Command(BaseCommand):
         {
             "key": "selin",
             "role_name": Role.Name.SUPERVISOR,
-            "email": "selin.arman@archaeofix.org",
-            "full_name": "Selin Arman",
+            "email": "selin.metin@archaeofix.org",
+            "full_name": "Selin Metin",
             "password": "ArchaeoFix-Supervisor1",
             "active_site_key": "gordion",
+            "legacy_emails": ("selin.arman@archaeofix.org",),
+            "legacy_full_names": ("Selin Arman",),
         },
         {
             "key": "emre",
@@ -162,6 +167,14 @@ class Command(BaseCommand):
             "password": "ArchaeoFix-Expert1",
             "active_site_key": "sagalassos",
         },
+        {
+            "key": "derya",
+            "role_name": Role.Name.SUPERVISOR,
+            "email": "derya.akin@archaeofix.org",
+            "full_name": "Derya Akin",
+            "password": "ArchaeoFix-Mixed1",
+            "active_site_key": "gordion",
+        },
     )
 
     SITE_DEFINITIONS = (
@@ -197,15 +210,15 @@ class Command(BaseCommand):
             "key": "hattusa",
             "site_code": "HATTUSA-2026-SURVEY",
             "name": "Hattusa Upper City Survey",
-            "description": "Additional active survey site used for multi-site supervisor switching flows.",
-            "status": ExcavationSite.Status.ACTIVE,
+            "description": "Pending approval site used to validate read-only and upcoming season workflows.",
+            "status": ExcavationSite.Status.PENDING_APPROVAL,
             "permit_number": "PRM-HTT-2026-031",
             "permit_file": "mock-permits/hattusa-2026-survey.pdf",
-            "permit_start_date": date(2026, 3, 10),
+            "permit_start_date": date(2026, 4, 10),
             "permit_end_date": date(2026, 11, 30),
             "created_by_key": "zeynep",
-            "approved_by_key": "zeynep",
-            "approved_at": demo_dt(2026, 3, 12, 10, 20),
+            "approved_by_key": None,
+            "approved_at": None,
         },
         {
             "key": "sagalassos",
@@ -243,11 +256,15 @@ class Command(BaseCommand):
         ("melis", "gordion", Role.Name.FIELD_STAFF, "selin", "Photo log support"),
         ("kerem", "gordion", Role.Name.EXPERT_ARCHAEOLOGIST, "selin", "Primary ceramic reviewer"),
         ("murat", "gordion", Role.Name.EXPERT_ARCHAEOLOGIST, "selin", "Comparative diagnostics"),
+        ("derya", "gordion", Role.Name.SUPERVISOR, "selin", "Cross-site operations lead"),
         ("emre", "catalhoyuk", Role.Name.SUPERVISOR, None, "East Area Lead"),
+        ("selin", "catalhoyuk", Role.Name.SUPERVISOR, "emre", "Cross-site operations support"),
         ("ayse", "catalhoyuk", Role.Name.FIELD_STAFF, "emre", "Sector E documentation"),
+        ("mehmet", "catalhoyuk", Role.Name.FIELD_STAFF, "emre", "Cross-site recording support"),
         ("elif", "catalhoyuk", Role.Name.FIELD_STAFF, "emre", "Find registration"),
         ("deniz", "catalhoyuk", Role.Name.FIELD_STAFF, "emre", "Daily context support"),
         ("melis", "catalhoyuk", Role.Name.FIELD_STAFF, "emre", "Image synchronization"),
+        ("derya", "catalhoyuk", Role.Name.FIELD_STAFF, "emre", "Cross-site documentation support"),
         ("kerem", "catalhoyuk", Role.Name.EXPERT_ARCHAEOLOGIST, "emre", "Specialist review"),
         ("nazli", "catalhoyuk", Role.Name.EXPERT_ARCHAEOLOGIST, "emre", "Comparative study"),
         ("zeynep", "hattusa", Role.Name.SUPERVISOR, None, "Approval workflow lead"),
@@ -280,9 +297,35 @@ class Command(BaseCommand):
         "sagalassos": [("T1", "Terrace Edge Archive Row", WorkUnit.Status.ARCHIVED, "sagalassos_review"), ("T2", "North Terrace Cleanup", WorkUnit.Status.ACTIVE, "sagalassos_field"), ("U1", "Permit Closure Review", WorkUnit.Status.IN_REVIEW, "sagalassos_review"), ("V1", "Historical Catalog Shelf", WorkUnit.Status.ARCHIVED, "sagalassos_review"), ("W1", "Terrace Reference Strip", WorkUnit.Status.ACTIVE, "sagalassos_field")],
     }
 
+    ASSIGNMENT_BLUEPRINTS = {
+        ("gordion", "A1"): {"supervisors": ["selin"], "field": ["ayse", "can"], "experts": ["kerem"]},
+        ("gordion", "A2"): {"supervisors": ["selin"], "field": ["ayse", "mehmet"], "experts": ["murat"]},
+        ("gordion", "B1"): {"supervisors": ["zeynep"], "field": ["can", "melis"], "experts": ["kerem"]},
+        ("gordion", "D2"): {"supervisors": ["zeynep"], "field": ["ayse", "can"], "experts": ["murat"]},
+        ("catalhoyuk", "E1"): {"supervisors": ["emre"], "field": ["elif", "ayse", "mehmet"], "experts": ["kerem"]},
+        ("catalhoyuk", "E2"): {"supervisors": ["emre"], "field": ["elif", "deniz"], "experts": ["nazli"]},
+        ("catalhoyuk", "F1"): {"supervisors": ["emre"], "field": ["elif", "melis"], "experts": ["kerem"]},
+        ("catalhoyuk", "H1"): {"supervisors": ["emre"], "field": ["deniz", "melis"], "experts": ["nazli"]},
+        ("hattusa", "S1"): {"supervisors": ["zeynep"], "field": ["elif"], "experts": ["nazli"]},
+        ("hattusa", "S2"): {"supervisors": ["selin"], "field": ["burcu"], "experts": ["nazli"]},
+        ("hattusa", "T2"): {"supervisors": ["zeynep"], "field": ["burcu", "elif"], "experts": ["nazli"]},
+        ("hattusa", "U1"): {"supervisors": ["selin"], "field": ["burcu"], "experts": ["nazli"]},
+        ("sagalassos", "T2"): {"supervisors": ["emre"], "field": ["can"], "experts": ["murat"]},
+        ("sagalassos", "U1"): {"supervisors": ["emre"], "field": ["onur"], "experts": ["selda"]},
+        ("sagalassos", "W1"): {"supervisors": ["emre"], "field": ["onur", "can"], "experts": ["selda"]},
+    }
+
+    SITE_CREATOR_ROTATIONS = {
+        "gordion": ["ayse", "can", "mehmet", "ayse", "can", "melis"],
+        "catalhoyuk": ["elif", "elif", "deniz", "melis", "ayse"],
+        "hattusa": ["elif", "burcu", "burcu", "elif"],
+        "sagalassos": ["can", "onur", "can", "onur"],
+    }
+
     REQUIRED_MIGRATIONS = (
         ("accounts", "0005_sitemembership_assignment_label_and_more"),
-        ("fieldwork", "0003_workunit_status_workunit_title_permitrenewalrequest"),
+        ("fieldwork", "0004_findspot_operational_note_findspot_spot_code_and_more"),
+        ("ceramics", "0002_ceramicfragment_capture_source_and_more"),
     )
 
     REQUIRED_SCHEMA = {
@@ -293,6 +336,35 @@ class Command(BaseCommand):
             "responsibilities_notes",
         },
         WorkUnit._meta.db_table: {"status", "title"},
+        FindSpot._meta.db_table: {
+            "context_locus_id",
+            "spot_code",
+            "title",
+            "operational_note",
+        },
+        ContextLocus._meta.db_table: {
+            "site_id",
+            "work_unit_id",
+            "code",
+        },
+        QrTag._meta.db_table: {
+            "site_id",
+            "target_type",
+            "qr_value",
+        },
+        CeramicFragment._meta.db_table: {
+            "capture_source",
+            "field_note",
+            "fragment_part",
+            "submitted_for_review_at",
+            "finalized_at",
+        },
+        FragmentActivity._meta.db_table: {
+            "fragment_id",
+            "site_id",
+            "action",
+            "description",
+        },
         PermitRenewalRequest._meta.db_table: {
             "site_id",
             "requested_by_id",
@@ -317,11 +389,13 @@ class Command(BaseCommand):
             self._set_active_memberships(users, memberships)
             self._seed_invitations(users, sites, teams, roles)
             units = self._seed_units(sites, teams)
-            find_spots = self._seed_find_spots(sites, units)
+            contexts = self._seed_context_loci(sites, units)
+            find_spots = self._seed_find_spots(sites, units, contexts)
+            self._seed_qr_tags(sites, units, contexts, find_spots)
             self._seed_assignments(units, memberships)
-            self._seed_fragments(users, sites, units, find_spots)
+            self._seed_fragments(users, sites, units, contexts, find_spots)
             self._seed_renewal_requests(users, sites)
-        self._print_summary(sites, units, find_spots)
+        self._print_summary(sites, units, contexts, find_spots)
 
     def _ensure_schema_ready(self):
         missing_migrations = self._missing_required_migrations()
@@ -388,13 +462,16 @@ class Command(BaseCommand):
         return missing_schema
 
     def _reset_domain_data(self):
+        FragmentActivity.objects.all().delete()
         FragmentImage.objects.all().delete()
         CeramicFragment.objects.all().delete()
         PermitRenewalRequest.objects.all().delete()
         WorkUnitAssignment.objects.all().delete()
+        QrTag.objects.all().delete()
         SiteInvitation.objects.all().delete()
         SiteMembership.objects.all().delete()
         FindSpot.objects.all().delete()
+        ContextLocus.objects.all().delete()
         WorkUnit.objects.all().delete()
         Team.objects.all().delete()
         ExcavationSite.objects.all().delete()
@@ -412,14 +489,32 @@ class Command(BaseCommand):
     def _seed_users(self):
         users = {}
         for definition in self.USER_DEFINITIONS:
-            user, _ = User.objects.update_or_create(
-                email=definition["email"],
-                defaults={
-                    "full_name": definition["full_name"],
-                    "is_active": True,
-                    "is_superuser": False,
-                },
-            )
+            user = User.objects.filter(email=definition["email"]).first()
+
+            if user is None:
+                legacy_emails = tuple(definition.get("legacy_emails", ()))
+                if legacy_emails:
+                    user = User.objects.filter(email__in=legacy_emails).order_by("id").first()
+
+            if user is None:
+                legacy_full_names = tuple(definition.get("legacy_full_names", ()))
+                if legacy_full_names:
+                    user = User.objects.filter(full_name__in=legacy_full_names).order_by("id").first()
+
+            is_new_user = user is None
+            if user is None:
+                user = User(email=definition["email"])
+
+            user.email = definition["email"]
+            user.full_name = definition["full_name"]
+            user.is_active = True
+            user.is_superuser = False
+            if is_new_user:
+                user.save()
+            else:
+                user.save(
+                    update_fields=("email", "full_name", "is_active", "is_superuser", "updated_at")
+                )
             user.set_password(definition["password"])
             user.save(update_fields=("password", "updated_at"))
             users[definition["key"]] = user
@@ -528,78 +623,240 @@ class Command(BaseCommand):
             for slot, title, status_value, team_key in blueprints:
                 code_prefix = sites[site_key].site_code.split("-", 1)[0]
                 unit_code = f"{code_prefix}-{slot}-CTX{100 + unit_index}"
-                work_unit, _ = WorkUnit.objects.update_or_create(
+                qr_value = f"qr:{site_key}:{slot.lower()}:{unit_index}"
+                work_unit = self._upsert_work_unit(
+                    site=sites[site_key],
+                    team=teams[team_key],
                     unit_code=unit_code,
-                    defaults={
-                        "site": sites[site_key],
-                        "team": teams[team_key],
-                        "title": title,
-                        "sector": sector_map[site_key],
-                        "trench": slot,
-                        "layer": f"L{(unit_index % 4) + 1}",
-                        "context_code": f"CTX-{100 + unit_index}",
-                        "qr_value": f"qr:{site_key}:{slot.lower()}:{unit_index}",
-                        "description": f"{title} within {sites[site_key].name}.",
-                        "status": status_value,
-                    },
+                    qr_value=qr_value,
+                    title=title,
+                    sector=sector_map[site_key],
+                    trench=slot,
+                    layer=f"L{(unit_index % 4) + 1}",
+                    context_code=f"CTX-{100 + unit_index}",
+                    description=f"{title} within {sites[site_key].name}.",
+                    status=status_value,
                 )
                 units[(site_key, slot)] = work_unit
                 unit_index += 1
         return units
 
-    def _seed_find_spots(self, sites, units):
-        find_spots = {}
+    def _upsert_work_unit(self, **defaults):
+        unit_code = defaults["unit_code"]
+        qr_value = defaults["qr_value"]
+        unit_by_code = WorkUnit.objects.filter(unit_code=unit_code).first()
+        unit_by_qr = WorkUnit.objects.filter(qr_value=qr_value).first()
+
+        with transaction.atomic():
+            canonical = unit_by_code or unit_by_qr
+            legacy = None
+            if (
+                unit_by_code is not None
+                and unit_by_qr is not None
+                and unit_by_code.pk != unit_by_qr.pk
+            ):
+                canonical = unit_by_code
+                legacy = unit_by_qr
+
+            if canonical is None:
+                canonical = WorkUnit()
+
+            if legacy is not None:
+                self._merge_work_units(canonical, legacy)
+
+            for field, value in defaults.items():
+                setattr(canonical, field, value)
+            canonical.full_clean()
+            canonical.save()
+
+        return canonical
+
+    def _merge_work_units(self, canonical, legacy):
+        if canonical.pk == legacy.pk:
+            return canonical
+
+        for assignment in legacy.assignments.select_related("user"):
+            duplicate_assignment = WorkUnitAssignment.objects.filter(
+                work_unit=canonical,
+                user=assignment.user,
+                assignment_role=assignment.assignment_role,
+            ).exclude(pk=assignment.pk).first()
+            if duplicate_assignment is not None:
+                assignment.delete()
+                continue
+
+            assignment.work_unit = canonical
+            assignment.save(update_fields=("work_unit", "updated_at"))
+
+        for context in legacy.context_loci.all():
+            duplicate_context = ContextLocus.objects.filter(
+                site=context.site,
+                work_unit=canonical,
+                code=context.code,
+            ).exclude(pk=context.pk).first()
+            if duplicate_context is not None:
+                self._merge_context_loci(duplicate_context, context, canonical)
+                continue
+
+            context.work_unit = canonical
+            context.save(update_fields=("work_unit", "updated_at"))
+
+        FindSpot.objects.filter(work_unit=legacy).update(work_unit=canonical)
+        QrTag.objects.filter(work_unit=legacy).update(work_unit=canonical)
+        CeramicFragment.objects.filter(work_unit=legacy).update(work_unit=canonical)
+        legacy.delete()
+        return canonical
+
+    def _merge_context_loci(self, canonical, legacy, canonical_unit):
+        FindSpot.objects.filter(context_locus=legacy).update(
+            context_locus=canonical,
+            work_unit=canonical_unit,
+        )
+        QrTag.objects.filter(context_locus=legacy).update(
+            context_locus=canonical,
+            work_unit=canonical_unit,
+        )
+        legacy.delete()
+        return canonical
+
+    def _seed_context_loci(self, sites, units):
+        contexts = {}
         for (site_key, slot), unit in units.items():
+            for index in range(2):
+                context_code = f"{unit.context_code}-L{index + 1}"
+                context, _ = ContextLocus.objects.update_or_create(
+                    site=sites[site_key],
+                    work_unit=unit,
+                    code=context_code,
+                    defaults={
+                        "title": f"{unit.title} Locus {index + 1}",
+                        "description": (
+                            f"Operational context {index + 1} for {unit.title} at "
+                            f"{sites[site_key].name}."
+                        ),
+                    },
+                )
+                contexts[(site_key, slot, index + 1)] = context
+        return contexts
+
+    def _seed_find_spots(self, sites, units, contexts):
+        find_spots = {}
+        for (site_key, slot, context_index), context in contexts.items():
+            unit = units[(site_key, slot)]
+            input_method = (
+                FindSpot.InputMethod.QR
+                if context_index == 1
+                else FindSpot.InputMethod.MANUAL
+            )
+            spot_code = f"{slot}-FS{context_index}"
             find_spot, _ = FindSpot.objects.update_or_create(
                 site=sites[site_key],
                 work_unit=unit,
-                input_method=FindSpot.InputMethod.QR,
-                qr_value=f"findspot:{site_key}:{slot.lower()}",
+                context_locus=context,
+                spot_code=spot_code,
                 defaults={
+                    "title": f"{unit.title} Spot {context_index}",
+                    "operational_note": (
+                        f"Use {spot_code} for day-level fragment recording in "
+                        f"{context.code}."
+                    ),
+                    "input_method": input_method,
+                    "qr_value": (
+                        f"findspot:{site_key}:{slot.lower()}:{context_index}"
+                        if input_method == FindSpot.InputMethod.QR
+                        else ""
+                    ),
                     "sector": unit.sector,
                     "trench": unit.trench,
                     "layer": unit.layer,
-                    "manual_description": "",
+                    "manual_description": (
+                        ""
+                        if input_method == FindSpot.InputMethod.QR
+                        else f"Manual find spot {spot_code} for {context.code}"
+                    ),
                 },
             )
-            find_spots[(site_key, slot)] = find_spot
+            find_spots[(site_key, slot, context_index)] = find_spot
         return find_spots
 
+    def _seed_qr_tags(self, sites, units, contexts, find_spots):
+        seeded_values = set()
+        for (site_key, slot), unit in units.items():
+            qr_value = f"qr:{site_key}:{slot.lower()}:unit"
+            QrTag.objects.update_or_create(
+                qr_value=qr_value,
+                defaults={
+                    "site": sites[site_key],
+                    "work_unit": unit,
+                    "context_locus": None,
+                    "find_spot": None,
+                    "target_type": QrTag.TargetType.UNIT,
+                    "label": f"{unit.unit_code} Unit Tag",
+                    "description": f"Operational QR for {unit.title}.",
+                    "is_active": True,
+                },
+            )
+            seeded_values.add(qr_value)
+
+        for key, context in contexts.items():
+            site_key, slot, context_index = key
+            qr_value = f"qr:{site_key}:{slot.lower()}:context:{context_index}"
+            QrTag.objects.update_or_create(
+                qr_value=qr_value,
+                defaults={
+                    "site": sites[site_key],
+                    "work_unit": units[(site_key, slot)],
+                    "context_locus": context,
+                    "find_spot": None,
+                    "target_type": QrTag.TargetType.CONTEXT_LOCUS,
+                    "label": f"{context.code} Context Tag",
+                    "description": f"Context QR for {context.title}.",
+                    "is_active": True,
+                },
+            )
+            seeded_values.add(qr_value)
+
+            find_spot = find_spots[key]
+            qr_value = f"qr:{site_key}:{slot.lower()}:spot:{context_index}"
+            QrTag.objects.update_or_create(
+                qr_value=qr_value,
+                defaults={
+                    "site": sites[site_key],
+                    "work_unit": units[(site_key, slot)],
+                    "context_locus": context,
+                    "find_spot": find_spot,
+                    "target_type": QrTag.TargetType.FIND_SPOT,
+                    "label": f"{find_spot.spot_code} Spot Tag",
+                    "description": f"Find spot QR for {find_spot.title}.",
+                    "is_active": True,
+                },
+            )
+            seeded_values.add(qr_value)
+
+        QrTag.objects.exclude(qr_value__in=seeded_values).delete()
+
     def _seed_assignments(self, units, memberships):
-        site_pools = {
-            "gordion": {"supervisors": ["selin", "zeynep"], "field": ["ayse", "mehmet", "can", "melis"], "experts": ["kerem", "murat"]},
-            "catalhoyuk": {"supervisors": ["emre"], "field": ["ayse", "elif", "deniz", "melis"], "experts": ["kerem", "nazli"]},
-            "hattusa": {"supervisors": ["zeynep", "selin"], "field": ["elif", "burcu"], "experts": ["nazli"]},
-            "sagalassos": {"supervisors": ["emre"], "field": ["can", "onur"], "experts": ["murat", "selda"]},
-        }
+        WorkUnitAssignment.objects.update(is_active=False)
         base_time = demo_dt(2026, 3, 3, 8, 30)
-        for index, ((site_key, _), unit) in enumerate(units.items()):
-            pool = site_pools[site_key]
-            if unit.status == WorkUnit.Status.ARCHIVED:
-                continue
+        role_map = {
+            "supervisors": WorkUnitAssignment.AssignmentRole.SUPERVISOR,
+            "field": WorkUnitAssignment.AssignmentRole.FIELD_STAFF,
+            "experts": WorkUnitAssignment.AssignmentRole.RESPONSIBLE_ARCHAEOLOGIST,
+        }
 
-            supervisor_key = pool["supervisors"][index % len(pool["supervisors"])]
-            field_key = pool["field"][index % len(pool["field"])]
-            expert_key = pool["experts"][index % len(pool["experts"])]
-
-            self._upsert_assignment(
-                unit=unit,
-                user=memberships[(supervisor_key, site_key)].user,
-                assignment_role=WorkUnitAssignment.AssignmentRole.SUPERVISOR,
-                assigned_at=base_time + timedelta(hours=index),
-            )
-            self._upsert_assignment(
-                unit=unit,
-                user=memberships[(field_key, site_key)].user,
-                assignment_role=WorkUnitAssignment.AssignmentRole.FIELD_STAFF,
-                assigned_at=base_time + timedelta(hours=index, minutes=20),
-            )
-            self._upsert_assignment(
-                unit=unit,
-                user=memberships[(expert_key, site_key)].user,
-                assignment_role=WorkUnitAssignment.AssignmentRole.RESPONSIBLE_ARCHAEOLOGIST,
-                assigned_at=base_time + timedelta(hours=index, minutes=40),
-            )
+        for index, ((site_key, slot), assignment_groups) in enumerate(
+            self.ASSIGNMENT_BLUEPRINTS.items()
+        ):
+            unit = units[(site_key, slot)]
+            for group_index, (group_name, user_keys) in enumerate(assignment_groups.items()):
+                for member_index, user_key in enumerate(user_keys):
+                    self._upsert_assignment(
+                        unit=unit,
+                        user=memberships[(user_key, site_key)].user,
+                        assignment_role=role_map[group_name],
+                        assigned_at=base_time
+                        + timedelta(hours=index * 2, minutes=(group_index * 20) + (member_index * 7)),
+                    )
 
     def _upsert_assignment(self, unit, user, assignment_role, assigned_at):
         WorkUnitAssignment.objects.update_or_create(
@@ -609,30 +866,69 @@ class Command(BaseCommand):
             defaults={"is_active": True, "assigned_at": assigned_at},
         )
 
-    def _seed_fragments(self, users, sites, units, find_spots):
+    def _seed_fragments(self, users, sites, units, contexts, find_spots):
         fragment_counter = 1
-        for (site_key, slot), unit in units.items():
-            fragment_total = 1 if unit.status == WorkUnit.Status.ARCHIVED else 2
+        for unit_index, ((site_key, slot), unit) in enumerate(units.items()):
+            fragment_total = 4
             for offset in range(fragment_total):
-                created_by_key = self._fragment_creator_for_site(site_key, offset)
+                created_by_key = self._fragment_creator_for_site(site_key, unit_index + offset)
                 reviewer_key = self._fragment_reviewer_for_site(site_key)
+                context_index = (offset % 2) + 1
+                context = contexts[(site_key, slot, context_index)]
+                find_spot = find_spots[(site_key, slot, context_index)]
+                status_value, submitted_for_review_at, finalized_at = self._fragment_status_for_offset(
+                    unit.status,
+                    offset,
+                )
+                created_at = demo_dt(2026, 3, 6, 8, 0) + timedelta(hours=(fragment_counter - 1) * 4)
+                capture_source = (
+                    CeramicFragment.CaptureSource.QR
+                    if (fragment_counter + offset) % 2 == 0
+                    else CeramicFragment.CaptureSource.MANUAL
+                )
                 fragment_code = f"{sites[site_key].site_code.split('-', 1)[0]}-FR-{fragment_counter:03d}"
-                CeramicFragment.objects.update_or_create(
+                fragment, _ = CeramicFragment.objects.update_or_create(
                     fragment_code=fragment_code,
                     defaults={
                         "title": f"{unit.title} Fragment {offset + 1}",
-                        "description": f"Recorded from {unit.title} in {sites[site_key].name}.",
+                        "description": f"Recorded from {context.code} in {sites[site_key].name}.",
                         "material": "Ceramic",
                         "color": ("Red Slip" if offset % 2 == 0 else "Buff Ware"),
-                        "condition_note": "Surface wear and rim detail captured for supervisor review.",
-                        "status": self._fragment_status_for_unit(unit.status, offset),
+                        "condition_note": "Surface wear and field handling noted during recording.",
+                        "fragment_part": self._fragment_part_for_offset(offset),
+                        "field_note": (
+                            f"Visible inclusions and soil context logged in {context.code}; "
+                            f"spot {find_spot.spot_code} checked by {users[created_by_key].full_name}."
+                        ),
+                        "capture_source": capture_source,
+                        "status": status_value,
                         "site": sites[site_key],
                         "work_unit": unit,
-                        "find_spot": find_spots[(site_key, slot)],
+                        "find_spot": find_spot,
                         "created_by": users[created_by_key],
-                        "current_reviewer": users[reviewer_key] if unit.status != WorkUnit.Status.ACTIVE else None,
+                        "current_reviewer": (
+                            users[reviewer_key]
+                            if status_value
+                            in (
+                                CeramicFragment.Status.PENDING_REVIEW,
+                                CeramicFragment.Status.UNDER_REVIEW,
+                                CeramicFragment.Status.FINALIZED,
+                            )
+                            else None
+                        ),
+                        "submitted_for_review_at": submitted_for_review_at,
+                        "finalized_at": finalized_at,
                     },
                 )
+                CeramicFragment.objects.filter(pk=fragment.pk).update(
+                    created_at=created_at,
+                    updated_at=finalized_at or submitted_for_review_at or created_at + timedelta(hours=2),
+                )
+                fragment.refresh_from_db()
+                fragment.images.all().delete()
+                fragment.activities.all().delete()
+                self._seed_fragment_images(fragment, offset)
+                self._seed_fragment_activity(fragment, users[created_by_key], created_at)
                 fragment_counter += 1
 
     def _seed_renewal_requests(self, users, sites):
@@ -650,13 +946,7 @@ class Command(BaseCommand):
         )
 
     def _fragment_creator_for_site(self, site_key, offset):
-        creators = {
-            "gordion": ["ayse", "mehmet", "can", "melis"],
-            "catalhoyuk": ["ayse", "elif", "deniz", "melis"],
-            "hattusa": ["elif", "burcu"],
-            "sagalassos": ["can", "onur"],
-        }
-        site_creators = creators[site_key]
+        site_creators = self.SITE_CREATOR_ROTATIONS[site_key]
         return site_creators[offset % len(site_creators)]
 
     def _fragment_reviewer_for_site(self, site_key):
@@ -668,20 +958,113 @@ class Command(BaseCommand):
         }
         return reviewers[site_key]
 
-    def _fragment_status_for_unit(self, unit_status, offset):
-        if unit_status == WorkUnit.Status.ACTIVE:
+    def _fragment_status_for_offset(self, unit_status, offset):
+        base_time = demo_dt(2026, 3, 8, 10, 0) + timedelta(days=offset)
+        if unit_status == WorkUnit.Status.ARCHIVED:
             return (
-                CeramicFragment.Status.QR_LINKED
-                if offset == 0
-                else CeramicFragment.Status.PHOTOS_UPLOADED
+                CeramicFragment.Status.FINALIZED,
+                base_time,
+                base_time + timedelta(days=1),
             )
-        if unit_status == WorkUnit.Status.IN_REVIEW:
-            return (
-                CeramicFragment.Status.PENDING_REVIEW
-                if offset == 0
-                else CeramicFragment.Status.UNDER_REVIEW
+
+        patterns = (
+            (CeramicFragment.Status.DRAFT, None, None),
+            (CeramicFragment.Status.PENDING_REVIEW, base_time, None),
+            (
+                CeramicFragment.Status.FINALIZED,
+                base_time,
+                base_time + timedelta(days=1, hours=2),
+            ),
+            (CeramicFragment.Status.UNDER_REVIEW, base_time + timedelta(hours=4), None),
+        )
+        return patterns[offset % len(patterns)]
+
+    def _fragment_part_for_offset(self, offset):
+        parts = (
+            CeramicFragment.Part.RIM,
+            CeramicFragment.Part.BODY,
+            CeramicFragment.Part.BASE,
+            CeramicFragment.Part.HANDLE,
+        )
+        return parts[offset % len(parts)]
+
+    def _seed_fragment_images(self, fragment, offset):
+        labels = ["Fragment", "Context"]
+        image_count = 2 if offset % 3 != 0 else 1
+        for image_index in range(image_count):
+            image = FragmentImage.objects.create(
+                fragment=fragment,
+                file_path=(
+                    f"demo/fragments/{fragment.fragment_code.lower()}-"
+                    f"{image_index + 1}.jpg"
+                ),
+                is_primary=image_index == 0,
+                caption=labels[image_index if image_index < len(labels) else 0],
+                image_order=image_index,
+                uploaded_by=fragment.created_by,
             )
-        return CeramicFragment.Status.ARCHIVED
+            image_time = fragment.created_at + timedelta(minutes=5 + (image_index * 8))
+            FragmentImage.objects.filter(pk=image.pk).update(
+                created_at=image_time,
+                updated_at=image_time,
+            )
+
+    def _seed_fragment_activity(self, fragment, actor, created_at):
+        self._create_activity_record(
+            fragment=fragment,
+            actor=actor,
+            action=FragmentActivity.Action.CREATED,
+            description=f"{fragment.fragment_code} created.",
+            timestamp=created_at,
+        )
+        self._create_activity_record(
+            fragment=fragment,
+            actor=actor,
+            action=FragmentActivity.Action.PHOTO_ADDED,
+            description=f"Primary photo attached to {fragment.fragment_code}.",
+            timestamp=created_at + timedelta(minutes=10),
+        )
+
+        workflow_status = fragment.status
+        if workflow_status == CeramicFragment.Status.DRAFT:
+            self._create_activity_record(
+                fragment=fragment,
+                actor=actor,
+                action=FragmentActivity.Action.DRAFT_SAVED,
+                description=f"{fragment.fragment_code} saved as draft.",
+                timestamp=created_at + timedelta(minutes=25),
+            )
+        else:
+            self._create_activity_record(
+                fragment=fragment,
+                actor=actor,
+                action=FragmentActivity.Action.SUBMITTED_FOR_REVIEW,
+                description=f"{fragment.fragment_code} submitted for review.",
+                timestamp=fragment.submitted_for_review_at or created_at + timedelta(hours=2),
+            )
+
+        if workflow_status == CeramicFragment.Status.FINALIZED:
+            self._create_activity_record(
+                fragment=fragment,
+                actor=fragment.current_reviewer or actor,
+                action=FragmentActivity.Action.FINALIZED,
+                description=f"{fragment.fragment_code} finalized after review.",
+                timestamp=fragment.finalized_at or created_at + timedelta(days=1),
+            )
+
+    def _create_activity_record(self, fragment, actor, action, description, timestamp):
+        activity = FragmentActivity.objects.create(
+            fragment=fragment,
+            site=fragment.site,
+            actor=actor,
+            action=action,
+            description=description,
+            metadata={},
+        )
+        FragmentActivity.objects.filter(pk=activity.pk).update(
+            created_at=timestamp,
+            updated_at=timestamp,
+        )
 
     def _membership_summary(self, role_name):
         return {
@@ -697,7 +1080,7 @@ class Command(BaseCommand):
             Role.Name.EXPERT_ARCHAEOLOGIST: f"Provides expert review, matching feedback, and diagnostics for {site_name}.",
         }[role_name]
 
-    def _print_summary(self, sites, units, find_spots):
+    def _print_summary(self, sites, units, contexts, find_spots):
         role_sections = (
             (Role.Name.SUPERVISOR, "Supervisors"),
             (Role.Name.FIELD_STAFF, "Field Staff"),
@@ -719,9 +1102,14 @@ class Command(BaseCommand):
                 f"  {definition['site_code']} -> {definition['status']} ({definition['permit_start_date']} to {definition['permit_end_date']})"
             )
         self.stdout.write(f"Work units seeded: {len(units)}")
+        self.stdout.write(f"Contexts/Loci seeded: {len(contexts)}")
+        self.stdout.write(f"QR tags seeded: {QrTag.objects.count()}")
         self.stdout.write(f"Find spots seeded: {len(find_spots)}")
         self.stdout.write(
-            f"Fragments seeded: {CeramicFragment.objects.count()} | Invitations seeded: {SiteInvitation.objects.count()}"
+            "Fragments seeded: "
+            f"{CeramicFragment.objects.count()} | Photos seeded: {FragmentImage.objects.count()} "
+            f"| Activity items seeded: {FragmentActivity.objects.count()} "
+            f"| Invitations seeded: {SiteInvitation.objects.count()}"
         )
         self.stdout.write("Available demo logins:")
         for role_name, label in role_sections:
