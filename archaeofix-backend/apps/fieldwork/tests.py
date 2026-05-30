@@ -1,10 +1,12 @@
 from datetime import date, timedelta
 
 from django.core.exceptions import ValidationError
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
+from rest_framework.test import APIClient
 
 from apps.accounts.models import Role, SiteMembership, User
 
@@ -250,6 +252,88 @@ class ExcavationSiteLifecycleServiceTests(TestCase):
 
         self.assertEqual(get_effective_site_status(site), ExcavationSite.Status.ACTIVE)
         self.assertEqual(site.effective_status, ExcavationSite.Status.ACTIVE)
+
+
+class ExcavationAccessRequestAPITests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+
+    def test_public_access_request_creates_pending_site(self):
+        response = self.client.post(
+            reverse("excavation-access-request"),
+            data={
+                "site_code": "mobile-site-001",
+                "name": "Mobile Request Site",
+                "requester_email": "mobile.supervisor@example.com",
+                "requester_name": "Mobile Supervisor",
+                "permit_number": "MOB-PRM-001",
+                "permit_start_date": "2026-05-01",
+                "permit_end_date": "2026-11-01",
+                "permit_file": SimpleUploadedFile(
+                    "permit.pdf",
+                    b"%PDF-1.4 permit scan",
+                    content_type="application/pdf",
+                ),
+            },
+            format="multipart",
+        )
+
+        self.assertEqual(response.status_code, 201)
+        site = ExcavationSite.objects.get(site_code="MOBILE-SITE-001")
+        self.assertEqual(site.status, ExcavationSite.Status.PENDING_APPROVAL)
+        self.assertEqual(site.name, "Mobile Request Site")
+        self.assertEqual(site.permit_number, "MOB-PRM-001")
+        self.assertIn("mobile.supervisor@example.com", site.description)
+        self.assertTrue(site.permit_file.name.startswith("permits/MOBILE-SITE-001/"))
+
+    def test_public_access_request_rejects_duplicate_site_code(self):
+        ExcavationSite.objects.create(site_code="DUP-001", name="Existing Site")
+
+        response = self.client.post(
+            reverse("excavation-access-request"),
+            data={
+                "site_code": "dup-001",
+                "name": "Duplicate Request",
+                "permit_number": "DUP-PRM-001",
+                "permit_start_date": "2026-05-01",
+                "permit_end_date": "2026-11-01",
+                "permit_file": SimpleUploadedFile(
+                    "permit.pdf",
+                    b"%PDF-1.4 permit scan",
+                    content_type="application/pdf",
+                ),
+            },
+            format="multipart",
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(
+            ExcavationSite.objects.filter(site_code__iexact="DUP-001").count(),
+            1,
+        )
+
+    def test_public_access_request_rejects_invalid_date_order(self):
+        response = self.client.post(
+            reverse("excavation-access-request"),
+            data={
+                "site_code": "BAD-DATES-001",
+                "name": "Bad Dates Request",
+                "permit_number": "BAD-PRM-001",
+                "permit_start_date": "2026-11-01",
+                "permit_end_date": "2026-05-01",
+                "permit_file": SimpleUploadedFile(
+                    "permit.pdf",
+                    b"%PDF-1.4 permit scan",
+                    content_type="application/pdf",
+                ),
+            },
+            format="multipart",
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(
+            ExcavationSite.objects.filter(site_code="BAD-DATES-001").exists()
+        )
 
 
 class WorkUnitAssignmentModelTests(TestCase):

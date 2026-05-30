@@ -40,8 +40,17 @@ class AIMatchCandidateViewSet(viewsets.ModelViewSet):
         "source_fragment__fragment_code",
         "candidate_fragment__fragment_code",
         "reason",
+        "pipeline_status",
+        "pipeline_version",
     )
-    ordering_fields = ("generated_at", "rank_order", "score")
+    ordering_fields = (
+        "generated_at",
+        "rank_order",
+        "score",
+        "merge_score",
+        "confidence",
+        "reconstruction_score",
+    )
 
     def get_queryset(self):
         queryset = AIMatchCandidate.objects.select_related(
@@ -53,6 +62,7 @@ class AIMatchCandidateViewSet(viewsets.ModelViewSet):
         suggestion_status = self.request.query_params.get("suggestion_status")
         suggestion_source = self.request.query_params.get("suggestion_source")
         surfaced_by_id = self.request.query_params.get("surfaced_by")
+        pipeline_status = self.request.query_params.get("pipeline_status")
 
         if source_fragment_id:
             queryset = queryset.filter(source_fragment_id=source_fragment_id)
@@ -62,6 +72,8 @@ class AIMatchCandidateViewSet(viewsets.ModelViewSet):
             queryset = queryset.filter(suggestion_source=suggestion_source)
         if surfaced_by_id:
             queryset = queryset.filter(surfaced_by_id=surfaced_by_id)
+        if pipeline_status:
+            queryset = queryset.filter(pipeline_status=pipeline_status)
 
         return queryset
 

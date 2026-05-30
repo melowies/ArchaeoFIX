@@ -1,9 +1,12 @@
 import uuid
+from decimal import Decimal
 from pathlib import Path
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
+from django.utils import timezone
 
 from apps.common.models import BaseModel
 
@@ -197,3 +200,96 @@ class FragmentActivity(BaseModel):
 
     def __str__(self):
         return f"{self.fragment.fragment_code} - {self.action}"
+
+
+class BrokenEdgeCandidate(BaseModel):
+    class ReviewStatus(models.TextChoices):
+        AUTO_GENERATED = "AUTO_GENERATED", "Auto-generated"
+        APPROVED = "APPROVED", "Approved"
+        REJECTED = "REJECTED", "Rejected"
+        UNCERTAIN = "UNCERTAIN", "Uncertain"
+
+    class ProposalFamily(models.TextChoices):
+        JAGGED = "JAGGED", "Jagged"
+        LONG_STRAIGHT = "LONG_STRAIGHT", "Long straight"
+        MIXED = "MIXED", "Mixed"
+        UNKNOWN = "UNKNOWN", "Unknown"
+
+    fragment = models.ForeignKey(
+        CeramicFragment,
+        related_name="broken_edge_candidates",
+        on_delete=models.CASCADE,
+    )
+    image = models.ForeignKey(
+        FragmentImage,
+        related_name="broken_edge_candidates",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+    )
+    candidate_code = models.CharField(max_length=180, db_index=True)
+    local_id = models.CharField(max_length=32, blank=True)
+    extraction_version = models.CharField(
+        max_length=80,
+        default="break_edge_candidate_extraction:v1",
+    )
+    source_mask_path = models.CharField(max_length=500, blank=True)
+    source_contour_path = models.CharField(max_length=500, blank=True)
+    start_contour_index = models.PositiveIntegerField(default=0)
+    end_contour_index = models.PositiveIntegerField(default=0)
+    contour_points = models.JSONField(default=list, blank=True)
+    simplified_points = models.JSONField(default=list, blank=True)
+    metrics = models.JSONField(default=dict, blank=True)
+    score_components = models.JSONField(default=dict, blank=True)
+    score = models.DecimalField(
+        max_digits=6,
+        decimal_places=5,
+        default=Decimal("0"),
+        validators=[MinValueValidator(0), MaxValueValidator(1)],
+    )
+    proposal_family = models.CharField(
+        max_length=24,
+        choices=ProposalFamily.choices,
+        default=ProposalFamily.UNKNOWN,
+    )
+    proposal_source = models.CharField(max_length=80, blank=True)
+    review_status = models.CharField(
+        max_length=24,
+        choices=ReviewStatus.choices,
+        default=ReviewStatus.AUTO_GENERATED,
+        db_index=True,
+    )
+    review_note = models.TextField(blank=True)
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        related_name="reviewed_broken_edge_candidates",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+    )
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    generated_at = models.DateTimeField(default=timezone.now)
+    source_payload = models.JSONField(default=dict, blank=True)
+
+    class Meta:
+        ordering = ("fragment", "review_status", "-score", "candidate_code")
+        constraints = [
+            models.UniqueConstraint(
+                fields=("fragment", "candidate_code"),
+                name="unique_broken_edge_candidate_per_fragment",
+            )
+        ]
+        indexes = [
+            models.Index(
+                fields=("fragment", "review_status"),
+                name="brkedge_fragment_status_idx",
+            ),
+            models.Index(fields=("fragment", "-score"), name="brkedge_fragment_score_idx"),
+        ]
+
+    def clean(self):
+        if self.image_id and self.image.fragment_id != self.fragment_id:
+            raise ValidationError("Broken-edge candidate image must belong to the same fragment.")
+
+    def __str__(self):
+        return f"{self.fragment.fragment_code} - {self.candidate_code}"

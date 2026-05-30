@@ -561,13 +561,13 @@ class RichSeedCommandTests(APITestCase):
             User.objects.filter(site_memberships__role__name=Role.Name.SUPERVISOR)
             .distinct()
             .count(),
-            4,
+            7,
         )
         self.assertEqual(
             User.objects.filter(site_memberships__role__name=Role.Name.FIELD_STAFF)
             .distinct()
             .count(),
-            9,
+            14,
         )
         self.assertEqual(
             User.objects.filter(
@@ -575,7 +575,7 @@ class RichSeedCommandTests(APITestCase):
             )
             .distinct()
             .count(),
-            4,
+            12,
         )
         self.assertEqual(ExcavationSite.objects.count(), 4)
         self.assertEqual(

@@ -4,8 +4,9 @@ from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 
 from apps.common.permissions import IsAuthenticatedReadOnlyOrFragmentEditor
 
-from .models import CeramicFragment, FragmentActivity, FragmentImage
+from .models import BrokenEdgeCandidate, CeramicFragment, FragmentActivity, FragmentImage
 from .serializers import (
+    BrokenEdgeCandidateSerializer,
     CeramicFragmentSerializer,
     FragmentActivitySerializer,
     FragmentImageSerializer,
@@ -101,5 +102,38 @@ class FragmentActivityViewSet(viewsets.ReadOnlyModelViewSet):
             queryset = queryset.filter(fragment_id=fragment_id)
         if action:
             queryset = queryset.filter(action=action)
+
+        return queryset
+
+
+class BrokenEdgeCandidateViewSet(viewsets.ModelViewSet):
+    serializer_class = BrokenEdgeCandidateSerializer
+    permission_classes = (IsAuthenticatedReadOnlyOrFragmentEditor,)
+    filter_backends = (SearchFilter, OrderingFilter)
+    search_fields = (
+        "fragment__fragment_code",
+        "candidate_code",
+        "local_id",
+        "proposal_family",
+        "review_status",
+    )
+    ordering_fields = ("score", "generated_at", "created_at", "updated_at")
+
+    def get_queryset(self):
+        queryset = BrokenEdgeCandidate.objects.select_related(
+            "fragment",
+            "image",
+            "reviewed_by",
+        )
+        fragment_id = self.request.query_params.get("fragment")
+        review_status = self.request.query_params.get("review_status")
+        proposal_family = self.request.query_params.get("proposal_family")
+
+        if fragment_id:
+            queryset = queryset.filter(fragment_id=fragment_id)
+        if review_status:
+            queryset = queryset.filter(review_status=review_status)
+        if proposal_family:
+            queryset = queryset.filter(proposal_family=proposal_family)
 
         return queryset

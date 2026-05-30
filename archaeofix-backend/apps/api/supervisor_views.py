@@ -406,7 +406,8 @@ def _membership_assignments_for_site(site):
     return assignments_by_user_id
 
 
-def _build_team_payload(site, request):
+def _build_team_payload(membership, request):
+    site = membership.site
     memberships = list(
         SiteMembership.objects.filter(site=site, is_active=True)
         .select_related("user", "role", "invited_by")
@@ -417,6 +418,7 @@ def _build_team_payload(site, request):
 
     return {
         "site": _serialize_site(site, request),
+        "permissions": _site_permissions(membership),
         "summary": {
             "total_members": len(memberships),
             "supervisors": role_counts.get(Role.Name.SUPERVISOR, 0),
@@ -433,7 +435,8 @@ def _build_team_payload(site, request):
     }
 
 
-def _build_unit_detail_payload(site, unit, request):
+def _build_unit_detail_payload(membership, unit, request):
+    site = membership.site
     memberships = list(
         SiteMembership.objects.filter(site=site, is_active=True)
         .select_related("user", "role")
@@ -454,6 +457,7 @@ def _build_unit_detail_payload(site, unit, request):
 
     return {
         "site": _serialize_site(site, request),
+        "permissions": _site_permissions(membership),
         "unit": {
             "id": unit.id,
             "unit_code": unit.unit_code,
@@ -663,7 +667,7 @@ class CurrentSiteTeamView(APIView):
 
     def get(self, request, *args, **kwargs):
         membership = require_active_supervisor_membership(request.user)
-        return Response(_build_team_payload(membership.site, request))
+        return Response(_build_team_payload(membership, request))
 
 
 class CurrentSiteInvitationsView(APIView):
@@ -683,6 +687,7 @@ class CurrentSiteInvitationsView(APIView):
         return Response(
             {
                 "site": _serialize_site(site, request),
+                "permissions": _site_permissions(membership),
                 "summary": {
                     "total": len(invitations),
                     "pending": summary.get(SiteInvitation.Status.PENDING, 0),
@@ -795,6 +800,7 @@ class CurrentSiteTeamDetailView(APIView):
             {
                 "site": _serialize_site(membership.site, request),
                 "membership": _serialize_team_member(membership, assigned_units),
+                "permissions": _site_permissions(current_membership),
             }
         )
 
@@ -882,7 +888,7 @@ class CurrentSiteUnitDetailView(APIView):
 
     def get(self, request, unit_id, *args, **kwargs):
         membership, unit = self.get_object(request, unit_id)
-        return Response(_build_unit_detail_payload(membership.site, unit, request))
+        return Response(_build_unit_detail_payload(membership, unit, request))
 
     def patch(self, request, unit_id, *args, **kwargs):
         membership, unit = self.get_object(request, unit_id)
@@ -917,7 +923,7 @@ class CurrentSiteUnitDetailView(APIView):
             unit.save()
             _sync_unit_qr_tag(unit)
 
-        return Response(_build_unit_detail_payload(membership.site, unit, request))
+        return Response(_build_unit_detail_payload(membership, unit, request))
 
 
 class CurrentSiteUnitAssignMembersView(APIView):
@@ -986,7 +992,7 @@ class CurrentSiteUnitAssignMembersView(APIView):
                     assignment.assigned_at = timezone.now()
                     assignment.save(update_fields=("is_active", "assigned_at", "updated_at"))
 
-        return Response(_build_unit_detail_payload(membership.site, unit, request))
+        return Response(_build_unit_detail_payload(membership, unit, request))
 
 
 class CurrentSiteUnitUnassignMemberView(APIView):
@@ -1015,7 +1021,7 @@ class CurrentSiteUnitUnassignMemberView(APIView):
             is_active=True,
         ).update(is_active=False, updated_at=timezone.now())
 
-        return Response(_build_unit_detail_payload(membership.site, unit, request))
+        return Response(_build_unit_detail_payload(membership, unit, request))
 
 
 class CurrentSiteSettingsView(APIView):

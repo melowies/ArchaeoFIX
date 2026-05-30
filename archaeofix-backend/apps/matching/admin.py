@@ -1,6 +1,12 @@
 from django.contrib import admin
 
-from .models import AIMatchCandidate, ExpertReview, FragmentEmbedding, ManualMatch
+from .models import (
+    AIMatchCandidate,
+    ExpertReview,
+    ExpertReviewDecisionHistory,
+    FragmentEmbedding,
+    ManualMatch,
+)
 
 
 @admin.register(FragmentEmbedding)
@@ -16,16 +22,30 @@ class AIMatchCandidateAdmin(admin.ModelAdmin):
         "source_fragment",
         "candidate_fragment",
         "score",
+        "merge_score",
+        "confidence",
+        "pipeline_status",
         "rank_order",
         "suggestion_status",
         "generated_at",
     )
-    list_filter = ("suggestion_status",)
-    search_fields = ("source_fragment__fragment_code", "candidate_fragment__fragment_code")
+    list_filter = ("suggestion_status", "pipeline_status", "suggestion_source")
+    search_fields = (
+        "source_fragment__fragment_code",
+        "candidate_fragment__fragment_code",
+        "reason",
+    )
 
 
 @admin.register(ExpertReview)
 class ExpertReviewAdmin(admin.ModelAdmin):
+    list_display = ("id", "candidate", "expert_user", "decision", "reviewed_at")
+    list_filter = ("decision",)
+    search_fields = ("expert_user__email",)
+
+
+@admin.register(ExpertReviewDecisionHistory)
+class ExpertReviewDecisionHistoryAdmin(admin.ModelAdmin):
     list_display = ("id", "candidate", "expert_user", "decision", "reviewed_at")
     list_filter = ("decision",)
     search_fields = ("expert_user__email",)

@@ -1,6 +1,6 @@
 from django.urls import include, path
 
-from .views import ApiRootView, HealthCheckView
+from .views import ApiRootView, HealthCheckView, MapTileProxyView
 from .supervisor_views import (
     CurrentSiteInvitationsView,
     CurrentSitePermitRenewRequestView,
@@ -35,6 +35,8 @@ from .field_staff_views import (
 )
 from .expert_views import (
     ExpertActivityView,
+    ExpertBrokenEdgeCandidateReviewView,
+    ExpertBrokenEdgeCandidatesView,
     ExpertCaseReviewView,
     ExpertComparisonView,
     ExpertDashboardView,
@@ -46,6 +48,11 @@ from .expert_views import (
 urlpatterns = [
     path("", ApiRootView.as_view(), name="api-root"),
     path("health/", HealthCheckView.as_view(), name="health-check"),
+    path(
+        "map/tiles/<int:z>/<int:x>/<int:y>.png",
+        MapTileProxyView.as_view(),
+        name="map-tile-proxy",
+    ),
     path("auth/", include("apps.accounts.urls")),
     path("field/home/", FieldHomeView.as_view(), name="field-home"),
     path("expert/dashboard/", ExpertDashboardView.as_view(), name="expert-dashboard"),
@@ -55,6 +62,16 @@ urlpatterns = [
         "expert/fragments/<int:fragment_id>/case-review/",
         ExpertCaseReviewView.as_view(),
         name="expert-case-review",
+    ),
+    path(
+        "expert/fragments/<int:fragment_id>/broken-edges/",
+        ExpertBrokenEdgeCandidatesView.as_view(),
+        name="expert-broken-edge-candidates",
+    ),
+    path(
+        "expert/fragments/<int:fragment_id>/broken-edges/<int:candidate_id>/",
+        ExpertBrokenEdgeCandidateReviewView.as_view(),
+        name="expert-broken-edge-candidate-review",
     ),
     path(
         "expert/fragments/<int:fragment_id>/match-explorer/",

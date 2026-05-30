@@ -46,12 +46,64 @@ python manage.py createsuperuser
 
 `apps/matching/migrations/0001_initial.py` enables the PostgreSQL `vector` extension automatically during migration.
 
+## Raw Fragment Matching Demo Import
+
+To exercise the full expert-review flow from real raw photos:
+
+```powershell
+python manage.py migrate
+python manage.py import_raw_fragment_matches
+```
+
+The command reads `archaeofixAI/data/raw/`, creates or reuses demo-only
+`AI-DEMO-*` sites, units, contexts/loci, find spots, fragments, and media files,
+runs segmentation and pair matching, and stores the resulting match candidates,
+merge/reconstruction scores, confidence values, pipeline status, and preview
+overlays in the database.
+
+Demo expert logins:
+
+```text
+kerem.aydin@archaeofix.org / ArchaeoFix-Expert1
+nazli.tuncer@archaeofix.org / ArchaeoFix-Expert1
+murat.ergin@archaeofix.org / ArchaeoFix-Expert1
+selda.karaca@archaeofix.org / ArchaeoFix-Expert1
+```
+
+The raw-photo importer reuses the canonical rich-demo accounts and adds
+cross-site memberships for role-switch testing. It no longer creates an
+`ai.demo.*` login.
+
+Useful development variants:
+
+```powershell
+python manage.py import_raw_fragment_matches --max-fragments 12
+python manage.py import_raw_fragment_matches --skip-pipeline
+python manage.py import_raw_fragment_matches --top-matches 180
+python manage.py import_raw_fragment_matches --top-k-per-fragment 40
+python manage.py import_raw_fragment_matches --no-grabcut --workers 1
+```
+
+The default import keeps up to 120 AI match recommendations and considers up to
+30 prefiltered partner pairs per fragment, so the expert flow has a wider set of
+candidate links to review.
+
+See `archaeofixAI/README.md` for the standalone pipeline commands and output
+locations.
+
 ## Run
 
 Start the Django API:
 
 ```powershell
 python manage.py runserver
+```
+
+For a physical phone on the same Wi-Fi, expose the dev server on your LAN and
+add your computer's IPv4 address to `DJANGO_ALLOWED_HOSTS` in `.env`:
+
+```powershell
+python manage.py runserver 0.0.0.0:8000
 ```
 
 Start the Celery worker in a second terminal:

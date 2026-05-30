@@ -73,7 +73,11 @@ class ExcavationSiteSerializer(serializers.ModelSerializer):
 
         if permit_start_date and permit_end_date and permit_end_date < permit_start_date:
             raise serializers.ValidationError(
-                {"permit_end_date": "permit_end_date cannot be earlier than permit_start_date."}
+                {
+                    "permit_end_date": (
+                        "permit_end_date cannot be earlier than permit_start_date."
+                    )
+                }
             )
 
         if bool(approved_by) != bool(approved_at):
@@ -91,6 +95,85 @@ class ExcavationSiteSerializer(serializers.ModelSerializer):
             )
 
         return attrs
+
+
+class ExcavationAccessRequestSerializer(serializers.ModelSerializer):
+    requester_email = serializers.EmailField(
+        required=False,
+        allow_blank=True,
+        write_only=True,
+    )
+    requester_name = serializers.CharField(required=False, allow_blank=True, write_only=True)
+
+    class Meta:
+        model = ExcavationSite
+        fields = (
+            "id",
+            "site_code",
+            "name",
+            "requester_email",
+            "requester_name",
+            "permit_number",
+            "permit_file",
+            "permit_start_date",
+            "permit_end_date",
+            "status",
+            "created_at",
+        )
+        read_only_fields = ("id", "status", "created_at")
+
+    def validate_site_code(self, value):
+        site_code = value.strip().upper()
+        if not site_code:
+            raise serializers.ValidationError("Site code cannot be blank.")
+        if ExcavationSite.objects.filter(site_code__iexact=site_code).exists():
+            raise serializers.ValidationError(
+                "An excavation site with this code already exists."
+            )
+        return site_code
+
+    def validate_name(self, value):
+        name = value.strip()
+        if not name:
+            raise serializers.ValidationError("Excavation site name cannot be blank.")
+        return name
+
+    def validate_permit_number(self, value):
+        permit_number = value.strip()
+        if not permit_number:
+            raise serializers.ValidationError("Permit number cannot be blank.")
+        return permit_number
+
+    def validate(self, attrs):
+        permit_start_date = attrs.get("permit_start_date")
+        permit_end_date = attrs.get("permit_end_date")
+        if permit_start_date and permit_end_date and permit_end_date < permit_start_date:
+            raise serializers.ValidationError(
+                {"permit_end_date": "permit_end_date cannot be earlier than permit_start_date."}
+            )
+        return attrs
+
+    def create(self, validated_data):
+        requester_email = validated_data.pop("requester_email", "").strip()
+        requester_name = validated_data.pop("requester_name", "").strip()
+        requester_label = " ".join(
+            part
+            for part in (
+                requester_name,
+                f"<{requester_email}>" if requester_email else "",
+            )
+            if part
+        )
+        description = (
+            f"Self-service excavation access request submitted by {requester_label}."
+            if requester_label
+            else "Self-service excavation access request submitted from the mobile app."
+        )
+        return ExcavationSite.objects.create(
+            **validated_data,
+            description=description,
+            status=ExcavationSite.Status.PENDING_APPROVAL,
+        )
 
 
 class TeamSerializer(serializers.ModelSerializer):

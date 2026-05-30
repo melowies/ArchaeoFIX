@@ -1,6 +1,6 @@
 from rest_framework import serializers
 
-from .models import CeramicFragment, FragmentActivity, FragmentImage
+from .models import BrokenEdgeCandidate, CeramicFragment, FragmentActivity, FragmentImage
 
 
 class FragmentImageSerializer(serializers.ModelSerializer):
@@ -114,3 +114,63 @@ class FragmentActivitySerializer(serializers.ModelSerializer):
             "updated_at",
         )
         read_only_fields = ("actor",)
+
+
+class BrokenEdgeCandidateSerializer(serializers.ModelSerializer):
+    fragment_code = serializers.CharField(source="fragment.fragment_code", read_only=True)
+    image_path = serializers.CharField(source="image.file_path", read_only=True, allow_null=True)
+    reviewed_by_email = serializers.EmailField(
+        source="reviewed_by.email",
+        read_only=True,
+        allow_null=True,
+    )
+    review_status_label = serializers.CharField(source="get_review_status_display", read_only=True)
+    proposal_family_label = serializers.CharField(
+        source="get_proposal_family_display",
+        read_only=True,
+    )
+
+    class Meta:
+        model = BrokenEdgeCandidate
+        fields = (
+            "id",
+            "fragment",
+            "fragment_code",
+            "image",
+            "image_path",
+            "candidate_code",
+            "local_id",
+            "extraction_version",
+            "source_mask_path",
+            "source_contour_path",
+            "start_contour_index",
+            "end_contour_index",
+            "contour_points",
+            "simplified_points",
+            "metrics",
+            "score_components",
+            "score",
+            "proposal_family",
+            "proposal_family_label",
+            "proposal_source",
+            "review_status",
+            "review_status_label",
+            "review_note",
+            "reviewed_by",
+            "reviewed_by_email",
+            "reviewed_at",
+            "generated_at",
+            "source_payload",
+            "created_at",
+            "updated_at",
+        )
+        read_only_fields = ("reviewed_by", "reviewed_at")
+
+    def validate(self, attrs):
+        fragment = attrs.get("fragment") or getattr(self.instance, "fragment", None)
+        image = attrs.get("image") or getattr(self.instance, "image", None)
+        if fragment and image and image.fragment_id != fragment.id:
+            raise serializers.ValidationError(
+                {"image": "Selected image must belong to the same fragment."}
+            )
+        return attrs

@@ -8,14 +8,26 @@ from rest_framework.views import APIView
 
 from apps.accounts.models import Role, SiteMembership
 from apps.accounts.services import require_active_expert_membership
-from apps.ceramics.models import CeramicFragment, FragmentActivity, FragmentImage
-from apps.matching.models import AIMatchCandidate, ExpertReview
+from apps.ceramics.models import (
+    BrokenEdgeCandidate,
+    CeramicFragment,
+    FragmentActivity,
+    FragmentImage,
+)
+from apps.ceramics.services import review_broken_edge_candidate
+from apps.matching.models import (
+    AIMatchCandidate,
+    ExpertReview,
+    ExpertReviewDecisionHistory,
+)
 
 from .expert_serializers import (
     ExpertActivityQuerySerializer,
+    ExpertBrokenEdgeReviewSerializer,
     ExpertComparisonQuerySerializer,
     ExpertDecisionSerializer,
     ExpertMatchExplorerQuerySerializer,
+    EXPERT_QUEUE_STATUS_CHOICES,
     ExpertQueueQuerySerializer,
 )
 from .supervisor_views import _absolute_file_url, _labelize, _role_label, _serialize_site
@@ -27,6 +39,8 @@ QUEUE_FRAGMENT_STATUSES = (
     CeramicFragment.Status.UNDER_REVIEW,
     CeramicFragment.Status.MATCHED,
 )
+
+ACTIVE_QUEUE_STATES = ("pending", "in_review", "needs_attention")
 
 
 def _expert_membership_or_403(user):
@@ -41,6 +55,12 @@ def _fragment_queryset():
             "-id",
         ),
     )
+    history_prefetch = Prefetch(
+        "decision_history",
+        queryset=ExpertReviewDecisionHistory.objects.select_related(
+            "expert_user"
+        ).order_by("-reviewed_at", "-id"),
+    )
     candidate_prefetch = Prefetch(
         "ai_match_suggestions",
         queryset=AIMatchCandidate.objects.select_related(
@@ -52,11 +72,20 @@ def _fragment_queryset():
             "surfaced_by",
         )
         .prefetch_related(review_prefetch)
+        .prefetch_related(history_prefetch)
+        .prefetch_related("candidate_fragment__images")
         .order_by("rank_order", "-score", "-generated_at"),
     )
     photo_prefetch = Prefetch(
         "images",
         queryset=FragmentImage.objects.order_by("image_order", "created_at"),
+    )
+    broken_edge_prefetch = Prefetch(
+        "broken_edge_candidates",
+        queryset=BrokenEdgeCandidate.objects.select_related("reviewed_by").order_by(
+            "-score",
+            "candidate_code",
+        ),
     )
 
     return CeramicFragment.objects.select_related(
@@ -66,7 +95,7 @@ def _fragment_queryset():
         "find_spot__context_locus",
         "created_by",
         "current_reviewer",
-    ).prefetch_related(photo_prefetch, candidate_prefetch)
+    ).prefetch_related(photo_prefetch, candidate_prefetch, broken_edge_prefetch)
 
 
 def _queue_queryset_for_site(site):
@@ -84,6 +113,16 @@ def _first_photo(fragment):
     return next((photo for photo in photos if photo.is_primary), photos[0])
 
 
+def _serialize_fragment_image(request, photo):
+    return {
+        "id": photo.id,
+        "url": _absolute_file_url(request, photo.file_path),
+        "caption": photo.caption,
+        "is_primary": photo.is_primary,
+        "image_order": photo.image_order,
+    }
+
+
 def _fragment_image_url(request, fragment):
     photo = _first_photo(fragment)
     if photo is None:
@@ -95,6 +134,18 @@ def _float_score(value):
     if value is None:
         return 0.0
     return float(value)
+
+
+def _optional_float_score(value):
+    if value is None:
+        return None
+    return float(value)
+
+
+def _score_percent(value):
+    if value is None:
+        return None
+    return round(float(value) * 100, 1)
 
 
 def _candidate_list(fragment):
@@ -138,14 +189,19 @@ def _top_candidate(fragment, suggestion_source=None):
 
 
 def _queue_state_for_fragment(fragment):
+    if fragment.status == CeramicFragment.Status.MATCHED:
+        return "matched"
     latest_review = _latest_fragment_review(fragment)
     if (
         latest_review is not None
         and latest_review.decision == ExpertReview.Decision.NEEDS_REVIEW
     ):
         return "needs_attention"
-    if fragment.status == CeramicFragment.Status.MATCHED:
-        return "matched"
+    if (
+        latest_review is not None
+        and latest_review.decision == ExpertReview.Decision.REJECTED
+    ):
+        return "rejected"
     if fragment.status in (
         CeramicFragment.Status.UNDER_REVIEW,
         CeramicFragment.Status.AI_SUGGESTED,
@@ -159,8 +215,9 @@ def _queue_state_label(value):
         "pending": "Pending",
         "in_review": "In Review",
         "matched": "Matched",
-        "needs_attention": "Needs Attention",
-    }[value]
+        "rejected": "Rejected",
+        "needs_attention": "Needs More Review",
+    }.get(value, _labelize(value))
 
 
 def _priority_for_fragment(fragment):
@@ -279,6 +336,10 @@ def _fragment_reference(fragment, request):
             else None
         ),
         "thumbnail_url": _fragment_image_url(request, fragment),
+        "images": [
+            _serialize_fragment_image(request, photo)
+            for photo in list(fragment.images.all())
+        ],
         "submitted_for_review_at": fragment.submitted_for_review_at,
         "finalized_at": fragment.finalized_at,
         "updated_at": fragment.updated_at,
@@ -290,15 +351,20 @@ def _status_line_for_fragment(fragment):
     latest_review = _latest_fragment_review(fragment)
     timestamp = fragment.updated_at or fragment.created_at
     timestamp_label = timezone.localtime(timestamp).strftime("%d %b %H:%M")
+    if fragment.status == CeramicFragment.Status.MATCHED:
+        if (
+            latest_review is not None
+            and latest_review.decision == ExpertReview.Decision.APPROVED
+        ):
+            return f"Accepted candidate on file | Updated {timestamp_label}"
+        return f"Matched fragment pair on file | Updated {timestamp_label}"
     if latest_review is not None:
         if latest_review.decision == ExpertReview.Decision.NEEDS_REVIEW:
-            return f"Awaiting more review context | Updated {timestamp_label}"
+            return f"Needs more review context | Updated {timestamp_label}"
         if latest_review.decision == ExpertReview.Decision.APPROVED:
             return f"Accepted candidate on file | Updated {timestamp_label}"
         if latest_review.decision == ExpertReview.Decision.REJECTED:
             return f"Candidate rejected | Updated {timestamp_label}"
-    if fragment.status == CeramicFragment.Status.MATCHED:
-        return f"Comparison ready for final confirmation | Updated {timestamp_label}"
     return f"Ready for specialist review | Updated {timestamp_label}"
 
 
@@ -319,6 +385,201 @@ def _serialize_review(review):
     }
 
 
+def _decision_status_for_review(review):
+    if review is None:
+        return "pending"
+    return {
+        ExpertReview.Decision.APPROVED: "accepted",
+        ExpertReview.Decision.REJECTED: "rejected",
+        ExpertReview.Decision.NEEDS_REVIEW: "needs_more_review",
+    }[review.decision]
+
+
+def _decision_status_label(value):
+    return {
+        "accepted": "Accepted Match",
+        "rejected": "Rejected Match",
+        "needs_more_review": "Needs More Review",
+        "pending": "Pending Review",
+    }.get(value, _labelize(value))
+
+
+def _expert_action_label_for_review(review):
+    if review is None:
+        return "Pending review"
+    return {
+        ExpertReview.Decision.APPROVED: "Accepted match",
+        ExpertReview.Decision.REJECTED: "Rejected match",
+        ExpertReview.Decision.NEEDS_REVIEW: "Requested more review",
+    }[review.decision]
+
+
+def _decision_message_for_review(fragment, review):
+    if review is None:
+        return "This case is still waiting for an expert decision."
+
+    candidate_code = review.candidate.candidate_fragment.fragment_code
+    if review.decision == ExpertReview.Decision.APPROVED:
+        return (
+            f"{fragment.fragment_code} was accepted as a match with "
+            f"{candidate_code}."
+        )
+    if review.decision == ExpertReview.Decision.REJECTED:
+        return "AI suggested this candidate, but the expert rejected the match."
+    return "This case needs more expert review before a final match decision."
+
+
+def _review_candidate_card(fragment, review, request):
+    if review is None:
+        return None
+    return _serialize_candidate_card(
+        fragment,
+        review.candidate.candidate_fragment,
+        request,
+        candidate=review.candidate,
+    )
+
+
+def _decision_result_for_review(fragment, review, request):
+    decision_status = _decision_status_for_review(review)
+    candidate_card = _review_candidate_card(fragment, review, request)
+    decided_by = None
+    if review is not None:
+        decided_by = {
+            "id": review.expert_user_id,
+            "full_name": review.expert_user.full_name,
+            "email": review.expert_user.email,
+        }
+
+    return {
+        "decision_status": decision_status,
+        "decision_status_label": _decision_status_label(decision_status),
+        "is_completed": decision_status in ("accepted", "rejected"),
+        "expert_action": _expert_action_label_for_review(review),
+        "message": _decision_message_for_review(fragment, review),
+        "candidate": candidate_card,
+        "decision": _serialize_review(review),
+        "decision_note": review.note if review is not None else "",
+        "decision_date": review.reviewed_at if review is not None else None,
+        "decided_by": decided_by,
+        "explanation": (
+            review.note
+            if review is not None and review.note
+            else _decision_message_for_review(fragment, review)
+        ),
+    }
+
+
+def _serialize_decision_history_item(history, request):
+    candidate_fragment = history.candidate.candidate_fragment
+    decision_status = _decision_status_for_review(history)
+    return {
+        "id": history.id,
+        "candidate_id": history.candidate_id,
+        "candidate_fragment": {
+            "id": candidate_fragment.id,
+            "code": candidate_fragment.fragment_code,
+            "title": candidate_fragment.title,
+            "thumbnail_url": _fragment_image_url(request, candidate_fragment),
+        },
+        "decision": history.decision,
+        "decision_label": history.get_decision_display(),
+        "decision_status": decision_status,
+        "decision_status_label": _decision_status_label(decision_status),
+        "note": history.note,
+        "reviewed_at": history.reviewed_at,
+        "expert_user": {
+            "id": history.expert_user_id,
+            "full_name": history.expert_user.full_name,
+            "email": history.expert_user.email,
+        },
+        "expert_action": _expert_action_label_for_review(history),
+    }
+
+
+def _decision_history_for_fragment(fragment, request):
+    histories = (
+        ExpertReviewDecisionHistory.objects.filter(candidate__source_fragment=fragment)
+        .select_related(
+            "candidate",
+            "candidate__candidate_fragment",
+            "expert_user",
+        )
+        .prefetch_related("candidate__candidate_fragment__images")
+        .order_by("-reviewed_at", "-id")
+    )
+    return [
+        _serialize_decision_history_item(history, request)
+        for history in histories
+    ]
+
+
+def _broken_edge_candidates(fragment):
+    return list(fragment.broken_edge_candidates.all())
+
+
+def _serialize_broken_edge_candidate(candidate):
+    return {
+        "id": candidate.id,
+        "candidate_code": candidate.candidate_code,
+        "local_id": candidate.local_id,
+        "review_status": candidate.review_status,
+        "review_status_label": candidate.get_review_status_display(),
+        "score": round(_float_score(candidate.score), 4),
+        "score_percent": round(_float_score(candidate.score) * 100, 1),
+        "proposal_family": candidate.proposal_family,
+        "proposal_family_label": candidate.get_proposal_family_display(),
+        "proposal_source": candidate.proposal_source,
+        "start_contour_index": candidate.start_contour_index,
+        "end_contour_index": candidate.end_contour_index,
+        "simplified_points": candidate.simplified_points,
+        "metrics": candidate.metrics,
+        "review_note": candidate.review_note,
+        "reviewed_at": candidate.reviewed_at,
+        "reviewed_by": (
+            {
+                "id": candidate.reviewed_by_id,
+                "full_name": candidate.reviewed_by.full_name,
+                "email": candidate.reviewed_by.email,
+            }
+            if candidate.reviewed_by is not None
+            else None
+        ),
+        "generated_at": candidate.generated_at,
+    }
+
+
+def _broken_edge_summary(fragment):
+    candidates = _broken_edge_candidates(fragment)
+    status_counts = {
+        BrokenEdgeCandidate.ReviewStatus.AUTO_GENERATED: 0,
+        BrokenEdgeCandidate.ReviewStatus.APPROVED: 0,
+        BrokenEdgeCandidate.ReviewStatus.REJECTED: 0,
+        BrokenEdgeCandidate.ReviewStatus.UNCERTAIN: 0,
+    }
+    for candidate in candidates:
+        status_counts[candidate.review_status] = status_counts.get(candidate.review_status, 0) + 1
+    approved = status_counts[BrokenEdgeCandidate.ReviewStatus.APPROVED]
+    uncertain = status_counts[BrokenEdgeCandidate.ReviewStatus.UNCERTAIN]
+    auto_generated = status_counts[BrokenEdgeCandidate.ReviewStatus.AUTO_GENERATED]
+    if approved:
+        state = "approved"
+    elif uncertain:
+        state = "uncertain"
+    elif auto_generated:
+        state = "needs_review"
+    elif candidates:
+        state = "reviewed"
+    else:
+        state = "not_generated"
+    return {
+        "candidate_count": len(candidates),
+        "status_counts": status_counts,
+        "state": state,
+        "state_label": _labelize(state),
+    }
+
+
 def _serialize_queue_record(fragment, request):
     latest_review = _latest_fragment_review(fragment)
     ai_candidates = [
@@ -334,6 +595,7 @@ def _serialize_queue_record(fragment, request):
     top_ai_candidate = _top_candidate(fragment, AIMatchCandidate.SuggestionSource.AI)
     queue_state = _queue_state_for_fragment(fragment)
     review_priority = _priority_for_fragment(fragment)
+    broken_edge_summary = _broken_edge_summary(fragment)
 
     return {
         **_fragment_reference(fragment, request),
@@ -345,6 +607,9 @@ def _serialize_queue_record(fragment, request):
         "ai_suggestion_count": len(ai_candidates),
         "expert_candidate_count": len(expert_candidates),
         "has_ai_suggestions": bool(ai_candidates),
+        "broken_edge_candidate_count": broken_edge_summary["candidate_count"],
+        "broken_edge_review_state": broken_edge_summary["state"],
+        "broken_edge_review_state_label": broken_edge_summary["state_label"],
         "top_similarity_score": (
             round(_float_score(top_ai_candidate.score), 4)
             if top_ai_candidate is not None
@@ -355,6 +620,45 @@ def _serialize_queue_record(fragment, request):
             if top_ai_candidate is not None
             else None
         ),
+        "top_merge_score": (
+            round(_float_score(top_ai_candidate.merge_score), 4)
+            if top_ai_candidate is not None and top_ai_candidate.merge_score is not None
+            else None
+        ),
+        "top_merge_percent": (
+            round(_float_score(top_ai_candidate.merge_score) * 100, 1)
+            if top_ai_candidate is not None and top_ai_candidate.merge_score is not None
+            else None
+        ),
+        "top_confidence_percent": (
+            round(
+                _float_score(
+                    top_ai_candidate.confidence
+                    if top_ai_candidate.confidence is not None
+                    else top_ai_candidate.score
+                )
+                * 100,
+                1,
+            )
+            if top_ai_candidate is not None
+            else None
+        ),
+        "decision_status": _decision_status_for_review(latest_review),
+        "decision_status_label": _decision_status_label(
+            _decision_status_for_review(latest_review)
+        ),
+        "decision_note": latest_review.note if latest_review is not None else "",
+        "decision_date": latest_review.reviewed_at if latest_review is not None else None,
+        "decided_by": (
+            {
+                "id": latest_review.expert_user_id,
+                "full_name": latest_review.expert_user.full_name,
+                "email": latest_review.expert_user.email,
+            }
+            if latest_review is not None
+            else None
+        ),
+        "expert_action": _expert_action_label_for_review(latest_review),
         "latest_review": _serialize_review(latest_review),
     }
 
@@ -470,6 +774,32 @@ def _candidate_source_label(candidate):
     return "AI surfaced"
 
 
+def _candidate_match_id(candidate):
+    payload = candidate.pipeline_payload or {}
+    match_id = payload.get("match_id") or payload.get("source_match_id")
+    return str(match_id) if match_id not in (None, "") else ""
+
+
+def _candidate_pipeline_metrics(candidate):
+    payload = candidate.pipeline_payload or {}
+    score_components = payload.get("score_components")
+    return {
+        "match_id": _candidate_match_id(candidate),
+        "status": candidate.pipeline_status,
+        "status_label": _labelize(candidate.pipeline_status),
+        "system_recommendation": payload.get("system_recommendation", ""),
+        "review_flags": payload.get("review_flags") or [],
+        "edge_candidate_a_id": payload.get("edge_candidate_a_id", ""),
+        "edge_candidate_b_id": payload.get("edge_candidate_b_id", ""),
+        "contact_length_ratio": payload.get("contact_length_ratio"),
+        "joined_edge_length_px": payload.get("joined_edge_length_px"),
+        "edge_gap_mean_px": payload.get("edge_gap_mean_px"),
+        "edge_gap_max_px": payload.get("edge_gap_max_px"),
+        "mask_overlap_penalty": payload.get("mask_overlap_penalty"),
+        "score_components": score_components if isinstance(score_components, dict) else {},
+    }
+
+
 def _serialize_candidate_card(
     current_fragment,
     candidate_fragment,
@@ -477,7 +807,10 @@ def _serialize_candidate_card(
     candidate=None,
 ):
     if candidate is None:
-        confidence = _manual_confidence(current_fragment, candidate_fragment)
+        similarity = _manual_confidence(current_fragment, candidate_fragment)
+        confidence = similarity
+        merge_score = None
+        reconstruction_score = None
         rationale = _manual_rationale(current_fragment, candidate_fragment)
         suggestion_source = "MANUAL_RESULT"
         source_label = "Manual result"
@@ -486,8 +819,19 @@ def _serialize_candidate_card(
         suggestion_status_label = None
         candidate_id = None
         surfaced_by = None
+        pipeline_status = ""
+        pipeline_status_label = None
+        pipeline_version = ""
+        reconstruction_preview_url = None
+        pipeline_metrics = {}
+        match_id = ""
     else:
-        confidence = _float_score(candidate.score)
+        similarity = _float_score(candidate.score)
+        confidence = _optional_float_score(candidate.confidence)
+        if confidence is None:
+            confidence = similarity
+        merge_score = _optional_float_score(candidate.merge_score)
+        reconstruction_score = _optional_float_score(candidate.reconstruction_score)
         rationale = candidate.reason or _manual_rationale(current_fragment, candidate_fragment)
         suggestion_source = candidate.suggestion_source
         source_label = _candidate_source_label(candidate)
@@ -504,18 +848,48 @@ def _serialize_candidate_card(
             if candidate.surfaced_by is not None
             else None
         )
+        pipeline_status = candidate.pipeline_status
+        pipeline_status_label = _labelize(candidate.pipeline_status)
+        pipeline_version = candidate.pipeline_version
+        reconstruction_preview_url = _absolute_file_url(
+            request,
+            candidate.reconstruction_preview,
+        )
+        pipeline_metrics = _candidate_pipeline_metrics(candidate)
+        match_id = pipeline_metrics["match_id"]
 
     return {
         "candidate_id": candidate_id,
         "candidate_fragment_id": candidate_fragment.id,
         "source": suggestion_source,
         "source_label": source_label,
+        "similarity_score": round(similarity, 4),
+        "similarity_percent": round(similarity * 100, 1),
         "confidence_score": round(confidence, 4),
         "confidence_percent": round(confidence * 100, 1),
+        "merge_score": None if merge_score is None else round(merge_score, 4),
+        "merge_score_percent": _score_percent(merge_score),
+        "reconstruction_score": (
+            None if reconstruction_score is None else round(reconstruction_score, 4)
+        ),
+        "reconstruction_score_percent": _score_percent(reconstruction_score),
+        "pipeline_status": pipeline_status,
+        "pipeline_status_label": pipeline_status_label,
+        "pipeline_version": pipeline_version,
+        "pipeline_match_id": match_id,
+        "pipeline_metrics": pipeline_metrics,
+        "reconstruction_preview_url": reconstruction_preview_url,
         "suggestion_status": suggestion_status,
         "suggestion_status_label": suggestion_status_label,
         "surfaced_by": surfaced_by,
         "fragment": _fragment_reference(candidate_fragment, request),
+        "combination": {
+            "fragment_ids": [current_fragment.id, candidate_fragment.id],
+            "fragment_codes": [
+                current_fragment.fragment_code,
+                candidate_fragment.fragment_code,
+            ],
+        },
         "rationale": rationale,
         "fit_indicators": _fit_indicators(current_fragment, candidate_fragment),
         "latest_review": _serialize_review(latest_review),
@@ -784,7 +1158,10 @@ class ExpertDashboardView(APIView):
         site = membership.site
         queue_fragments = list(_queue_queryset_for_site(site))
         queue_items = [_serialize_queue_record(fragment, request) for fragment in queue_fragments]
-        queue_items.sort(
+        active_queue_items = [
+            item for item in queue_items if item.get("queue_state") in ACTIVE_QUEUE_STATES
+        ]
+        active_queue_items.sort(
             key=lambda item: (
                 {"high": 0, "medium": 1, "low": 2}[item["review_priority"]],
                 -(item["updated_at"] or item["created_at"]).timestamp(),
@@ -792,7 +1169,7 @@ class ExpertDashboardView(APIView):
             )
         )
 
-        lead_case = queue_items[0] if queue_items else None
+        lead_case = active_queue_items[0] if active_queue_items else None
         site_reviews = ExpertReview.objects.filter(candidate__source_fragment__site=site)
         site_ai_candidates = AIMatchCandidate.objects.filter(
             source_fragment__site=site,
@@ -808,8 +1185,8 @@ class ExpertDashboardView(APIView):
                 "overview": {
                     "pending_review_count": sum(
                         1
-                        for item in queue_items
-                        if item["queue_state"] in ("pending", "in_review", "needs_attention")
+                        for item in active_queue_items
+                        if item["queue_state"] in ACTIVE_QUEUE_STATES
                     ),
                     "ai_suggested_matches_count": site_ai_candidates.count(),
                     "approved_count": site_reviews.filter(
@@ -823,6 +1200,28 @@ class ExpertDashboardView(APIView):
                 "recent_activity": activity_items[:2],
             }
         )
+
+
+def _queue_record_search_text(record):
+    site = record.get("site") or {}
+    unit = record.get("unit") or {}
+    context = record.get("context") or {}
+    find_spot = record.get("find_spot") or {}
+    values = (
+        record.get("code"),
+        record.get("title"),
+        record.get("material"),
+        record.get("color"),
+        site.get("site_code"),
+        site.get("name"),
+        unit.get("unit_code"),
+        unit.get("title"),
+        context.get("code"),
+        context.get("title"),
+        find_spot.get("spot_code"),
+        find_spot.get("title"),
+    )
+    return " ".join(str(value) for value in values if value).lower()
 
 
 class ExpertQueueView(APIView):
@@ -844,31 +1243,30 @@ class ExpertQueueView(APIView):
             records = [
                 record
                 for record in records
-                if search_value
-                in " ".join(
-                    filter(
-                        None,
-                        [
-                            record["code"],
-                            record["title"],
-                            record["material"],
-                            record["site"]["site_code"],
-                            record["site"]["name"],
-                            record["unit"]["unit_code"] if record["unit"] else "",
-                            record["context"]["code"] if record["context"] else "",
-                        ],
-                    )
-                ).lower()
+                if search_value in _queue_record_search_text(record)
             ]
 
-        if data.get("status"):
-            records = [record for record in records if record["queue_state"] == data["status"]]
+        requested_status = data.get("status") or ""
+        if requested_status:
+            records = [
+                record
+                for record in records
+                if record.get("queue_state") == requested_status
+            ]
+        else:
+            records = [
+                record
+                for record in records
+                if record.get("queue_state") in ACTIVE_QUEUE_STATES
+            ]
         if data.get("priority"):
             records = [
-                record for record in records if record["review_priority"] == data["priority"]
+                record
+                for record in records
+                if record.get("review_priority") == data["priority"]
             ]
         if data.get("ai_only"):
-            records = [record for record in records if record["has_ai_suggestions"]]
+            records = [record for record in records if record.get("has_ai_suggestions")]
 
         return Response(
             {
@@ -878,16 +1276,36 @@ class ExpertQueueView(APIView):
                 "records": records,
                 "summary": {
                     "total": len(records),
-                    "pending": sum(1 for record in records if record["queue_state"] == "pending"),
-                    "in_review": sum(
-                        1 for record in records if record["queue_state"] == "in_review"
+                    "pending": sum(
+                        1 for record in records if record.get("queue_state") == "pending"
                     ),
-                    "matched": sum(1 for record in records if record["queue_state"] == "matched"),
+                    "in_review": sum(
+                        1
+                        for record in records
+                        if record.get("queue_state") == "in_review"
+                    ),
+                    "matched": sum(
+                        1 for record in records if record.get("queue_state") == "matched"
+                    ),
+                    "rejected": sum(
+                        1 for record in records if record.get("queue_state") == "rejected"
+                    ),
                     "needs_attention": sum(
                         1
                         for record in records
-                        if record["queue_state"] == "needs_attention"
+                        if record.get("queue_state") == "needs_attention"
                     ),
+                },
+                "available_filters": {
+                    "statuses": [
+                        {"value": value, "label": label}
+                        for value, label in EXPERT_QUEUE_STATUS_CHOICES
+                    ],
+                    "priorities": [
+                        {"value": "high", "label": "High"},
+                        {"value": "medium", "label": "Medium"},
+                        {"value": "low", "label": "Low"},
+                    ],
                 },
             }
         )
@@ -906,6 +1324,16 @@ class ExpertCaseReviewView(APIView):
             if candidate.suggestion_source == AIMatchCandidate.SuggestionSource.AI
         ]
         top_candidate = _top_candidate(fragment, AIMatchCandidate.SuggestionSource.AI)
+        broken_edge_candidates = _broken_edge_candidates(fragment)
+        broken_edge_candidates.sort(key=lambda candidate: _float_score(candidate.score), reverse=True)
+        decision_result = _decision_result_for_review(fragment, latest_review, request)
+        decision_status = decision_result["decision_status"]
+        accepted_candidate = (
+            decision_result["candidate"] if decision_status == "accepted" else None
+        )
+        rejected_candidate = (
+            decision_result["candidate"] if decision_status == "rejected" else None
+        )
 
         return Response(
             {
@@ -913,15 +1341,53 @@ class ExpertCaseReviewView(APIView):
                 "current_role": membership.role.name,
                 "current_role_label": _role_label(membership.role.name),
                 "fragment": _fragment_reference(fragment, request),
+                "decision_status": decision_status,
+                "decision_status_label": decision_result["decision_status_label"],
+                "accepted_candidate": accepted_candidate,
+                "rejected_candidate": rejected_candidate,
+                "decision_note": decision_result["decision_note"],
+                "decision_date": decision_result["decision_date"],
+                "decided_by": decision_result["decided_by"],
+                "expert_action": decision_result["expert_action"],
+                "match_result": (
+                    decision_result if decision_status == "accepted" else None
+                ),
+                "review_result": decision_result,
+                "decision_history": _decision_history_for_fragment(fragment, request),
                 "case_summary": {
                     "queue_state": _queue_state_for_fragment(fragment),
                     "queue_state_label": _queue_state_label(_queue_state_for_fragment(fragment)),
                     "review_priority": _priority_for_fragment(fragment),
                     "review_priority_label": _priority_label(_priority_for_fragment(fragment)),
                     "status_line": _status_line_for_fragment(fragment),
+                    "decision_status": decision_status,
+                    "decision_status_label": decision_result["decision_status_label"],
+                    "decision_note": decision_result["decision_note"],
+                    "decision_date": decision_result["decision_date"],
+                    "decided_by": decision_result["decided_by"],
+                    "expert_action": decision_result["expert_action"],
+                    "review_result": decision_result,
                     "ai_suggestion_count": len(ai_candidates),
                     "top_similarity_percent": (
                         round(_float_score(top_candidate.score) * 100, 1)
+                        if top_candidate is not None
+                        else None
+                    ),
+                    "top_merge_percent": (
+                        round(_float_score(top_candidate.merge_score) * 100, 1)
+                        if top_candidate is not None and top_candidate.merge_score is not None
+                        else None
+                    ),
+                    "top_confidence_percent": (
+                        round(
+                            _float_score(
+                                top_candidate.confidence
+                                if top_candidate.confidence is not None
+                                else top_candidate.score
+                            )
+                            * 100,
+                            1,
+                        )
                         if top_candidate is not None
                         else None
                     ),
@@ -931,6 +1397,13 @@ class ExpertCaseReviewView(APIView):
                     "object_summary": fragment.description or fragment.condition_note,
                     "field_note": fragment.field_note,
                     "condition_note": fragment.condition_note,
+                },
+                "broken_edges": {
+                    "summary": _broken_edge_summary(fragment),
+                    "candidates": [
+                        _serialize_broken_edge_candidate(candidate)
+                        for candidate in broken_edge_candidates
+                    ],
                 },
                 "context": {
                     "site": _serialize_site(fragment.site, request),
@@ -958,10 +1431,6 @@ class ExpertMatchExplorerView(APIView):
         data = serializer.validated_data
 
         fragment = get_object_or_404(_fragment_queryset(), pk=fragment_id, site=membership.site)
-        existing_candidates = {
-            candidate.candidate_fragment_id: candidate for candidate in _candidate_list(fragment)
-        }
-
         ai_candidates = [
             _serialize_candidate_card(
                 fragment,
@@ -974,7 +1443,11 @@ class ExpertMatchExplorerView(APIView):
         ]
         ai_candidates.sort(key=lambda item: item["confidence_score"], reverse=True)
 
-        manual_queryset = _archive_queryset().exclude(pk=fragment.pk)
+        manual_queryset = (
+            _archive_queryset()
+            .filter(site=fragment.site)
+            .exclude(pk=fragment.pk)
+        )
         search_value = (data.get("search") or "").strip()
         if search_value:
             manual_queryset = manual_queryset.filter(
@@ -983,20 +1456,36 @@ class ExpertMatchExplorerView(APIView):
                 | Q(description__icontains=search_value)
                 | Q(material__icontains=search_value)
                 | Q(color__icontains=search_value)
+                | Q(fragment_part__icontains=search_value)
                 | Q(condition_note__icontains=search_value)
                 | Q(field_note__icontains=search_value)
                 | Q(site__site_code__icontains=search_value)
                 | Q(site__name__icontains=search_value)
                 | Q(work_unit__unit_code__icontains=search_value)
+                | Q(work_unit__title__icontains=search_value)
+                | Q(work_unit__sector__icontains=search_value)
+                | Q(work_unit__trench__icontains=search_value)
+                | Q(work_unit__layer__icontains=search_value)
+                | Q(work_unit__context_code__icontains=search_value)
                 | Q(find_spot__spot_code__icontains=search_value)
+                | Q(find_spot__title__icontains=search_value)
+                | Q(find_spot__operational_note__icontains=search_value)
+                | Q(find_spot__manual_description__icontains=search_value)
+                | Q(find_spot__sector__icontains=search_value)
+                | Q(find_spot__trench__icontains=search_value)
+                | Q(find_spot__layer__icontains=search_value)
                 | Q(find_spot__context_locus__code__icontains=search_value)
+                | Q(find_spot__context_locus__title__icontains=search_value)
+                | Q(find_spot__context_locus__description__icontains=search_value)
             )
-        if data.get("site"):
-            manual_queryset = manual_queryset.filter(site_id=data["site"])
+        if data.get("site") and data["site"] != fragment.site_id:
+            manual_queryset = manual_queryset.none()
         if data.get("unit"):
             manual_queryset = manual_queryset.filter(work_unit_id=data["unit"])
         if data.get("material"):
-            manual_queryset = manual_queryset.filter(material__iexact=data["material"].strip())
+            manual_queryset = manual_queryset.filter(
+                material__iexact=data["material"].strip()
+            )
         if data.get("context"):
             context_value = data["context"].strip()
             manual_queryset = manual_queryset.filter(
@@ -1004,23 +1493,32 @@ class ExpertMatchExplorerView(APIView):
                 | Q(work_unit__context_code__icontains=context_value)
             )
         if data.get("date_from"):
-            manual_queryset = manual_queryset.filter(created_at__date__gte=data["date_from"])
+            manual_queryset = manual_queryset.filter(
+                created_at__date__gte=data["date_from"]
+            )
         if data.get("date_to"):
-            manual_queryset = manual_queryset.filter(created_at__date__lte=data["date_to"])
+            manual_queryset = manual_queryset.filter(
+                created_at__date__lte=data["date_to"]
+            )
 
         manual_results = []
-        for candidate_fragment in manual_queryset.order_by("-updated_at", "fragment_code")[:12]:
+        for candidate_fragment in manual_queryset.order_by(
+            "-updated_at",
+            "fragment_code",
+        )[:12]:
             manual_results.append(
                 _serialize_candidate_card(
                     fragment,
                     candidate_fragment,
                     request,
-                    candidate=existing_candidates.get(candidate_fragment.id),
                 )
             )
-        manual_results.sort(key=lambda item: item["confidence_score"], reverse=True)
 
-        archive_fragments = list(_archive_queryset().exclude(pk=fragment.pk))
+        archive_fragments = list(
+            _archive_queryset()
+            .filter(site=fragment.site)
+            .exclude(pk=fragment.pk)
+        )
         return Response(
             {
                 "active_site": _serialize_site(membership.site, request),
@@ -1099,6 +1597,20 @@ class ExpertComparisonView(APIView):
                     "caution": _comparison_caution(fragment, candidate_fragment),
                     "confidence_score": confidence,
                     "confidence_percent": candidate_card["confidence_percent"],
+                    "similarity_score": candidate_card["similarity_score"],
+                    "similarity_percent": candidate_card["similarity_percent"],
+                    "merge_score": candidate_card["merge_score"],
+                    "merge_score_percent": candidate_card["merge_score_percent"],
+                    "reconstruction_score": candidate_card["reconstruction_score"],
+                    "reconstruction_score_percent": candidate_card[
+                        "reconstruction_score_percent"
+                    ],
+                    "pipeline_status": candidate_card["pipeline_status"],
+                    "pipeline_status_label": candidate_card["pipeline_status_label"],
+                    "pipeline_metrics": candidate_card["pipeline_metrics"],
+                    "reconstruction_preview_url": candidate_card[
+                        "reconstruction_preview_url"
+                    ],
                     "source_label": candidate_card["source_label"],
                     "attribute_matrix": _comparison_matrix(fragment, candidate_fragment),
                     "observed_notes": {
@@ -1169,14 +1681,22 @@ class ExpertDecisionView(APIView):
         note = data.get("note") or ""
 
         with transaction.atomic():
+            reviewed_at = timezone.now()
             review, _ = ExpertReview.objects.update_or_create(
                 candidate=candidate,
                 expert_user=request.user,
                 defaults={
                     "decision": review_decision,
                     "note": note,
-                    "reviewed_at": timezone.now(),
+                    "reviewed_at": reviewed_at,
                 },
+            )
+            ExpertReviewDecisionHistory.objects.create(
+                candidate=candidate,
+                expert_user=request.user,
+                decision=review_decision,
+                note=note,
+                reviewed_at=reviewed_at,
             )
             candidate.suggestion_status = AIMatchCandidate.SuggestionStatus.REVIEWED
             candidate.save(update_fields=("suggestion_status", "updated_at"))
@@ -1184,6 +1704,17 @@ class ExpertDecisionView(APIView):
             fragment.current_reviewer = request.user
             if review_decision == ExpertReview.Decision.APPROVED:
                 fragment.status = CeramicFragment.Status.MATCHED
+                candidate_fragment = candidate.candidate_fragment
+                if candidate_fragment.status != CeramicFragment.Status.MATCHED:
+                    candidate_fragment.status = CeramicFragment.Status.MATCHED
+                    candidate_fragment.current_reviewer = request.user
+                    candidate_fragment.save(
+                        update_fields=(
+                            "current_reviewer",
+                            "status",
+                            "updated_at",
+                        )
+                    )
             elif review_decision == ExpertReview.Decision.REJECTED:
                 remaining_candidates = AIMatchCandidate.objects.filter(
                     source_fragment=fragment
@@ -1197,6 +1728,9 @@ class ExpertDecisionView(APIView):
                 fragment.status = CeramicFragment.Status.UNDER_REVIEW
             fragment.save(update_fields=("current_reviewer", "status", "updated_at"))
 
+        decision_result = _decision_result_for_review(fragment, review, request)
+        decision_status = decision_result["decision_status"]
+
         return Response(
             {
                 "active_site": _serialize_site(membership.site, request),
@@ -1209,6 +1743,27 @@ class ExpertDecisionView(APIView):
                     request,
                     candidate=candidate,
                 ),
+                "decision_status": decision_status,
+                "decision_status_label": decision_result["decision_status_label"],
+                "accepted_candidate": (
+                    decision_result["candidate"]
+                    if decision_status == "accepted"
+                    else None
+                ),
+                "rejected_candidate": (
+                    decision_result["candidate"]
+                    if decision_status == "rejected"
+                    else None
+                ),
+                "decision_note": decision_result["decision_note"],
+                "decision_date": decision_result["decision_date"],
+                "decided_by": decision_result["decided_by"],
+                "expert_action": decision_result["expert_action"],
+                "match_result": (
+                    decision_result if decision_status == "accepted" else None
+                ),
+                "review_result": decision_result,
+                "decision_history": _decision_history_for_fragment(fragment, request),
                 "decision": {
                     "id": review.id,
                     "decision": review.decision,
@@ -1217,6 +1772,63 @@ class ExpertDecisionView(APIView):
                     "reviewed_at": review.reviewed_at,
                     "result_preview": _decision_preview(fragment, candidate, review.decision),
                 },
+            }
+        )
+
+
+class ExpertBrokenEdgeCandidatesView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, fragment_id, *args, **kwargs):
+        membership = _expert_membership_or_403(request.user)
+        fragment = get_object_or_404(_fragment_queryset(), pk=fragment_id, site=membership.site)
+        candidates = _broken_edge_candidates(fragment)
+        candidates.sort(key=lambda candidate: _float_score(candidate.score), reverse=True)
+
+        return Response(
+            {
+                "active_site": _serialize_site(membership.site, request),
+                "current_role": membership.role.name,
+                "current_role_label": _role_label(membership.role.name),
+                "fragment": _fragment_reference(fragment, request),
+                "summary": _broken_edge_summary(fragment),
+                "candidates": [
+                    _serialize_broken_edge_candidate(candidate)
+                    for candidate in candidates
+                ],
+            }
+        )
+
+
+class ExpertBrokenEdgeCandidateReviewView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, fragment_id, candidate_id, *args, **kwargs):
+        membership = _expert_membership_or_403(request.user)
+        fragment = get_object_or_404(_fragment_queryset(), pk=fragment_id, site=membership.site)
+        candidate = get_object_or_404(
+            BrokenEdgeCandidate.objects.select_related("fragment", "reviewed_by"),
+            pk=candidate_id,
+            fragment=fragment,
+        )
+        serializer = ExpertBrokenEdgeReviewSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        candidate = review_broken_edge_candidate(
+            candidate,
+            serializer.validated_data["review_status"],
+            request.user,
+            serializer.validated_data.get("note") or "",
+        )
+        fragment = get_object_or_404(_fragment_queryset(), pk=fragment.id, site=membership.site)
+
+        return Response(
+            {
+                "active_site": _serialize_site(membership.site, request),
+                "current_role": membership.role.name,
+                "current_role_label": _role_label(membership.role.name),
+                "fragment": _fragment_reference(fragment, request),
+                "candidate": _serialize_broken_edge_candidate(candidate),
+                "summary": _broken_edge_summary(fragment),
             }
         )
 

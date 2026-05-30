@@ -1,21 +1,54 @@
 from rest_framework import serializers
 
 from apps.accounts.models import Role
-from apps.ceramics.models import CeramicFragment
+from apps.ceramics.models import BrokenEdgeCandidate, CeramicFragment
 from apps.matching.models import AIMatchCandidate
+
+
+EXPERT_QUEUE_STATUS_CHOICES = (
+    ("pending", "Pending"),
+    ("in_review", "In Review"),
+    ("matched", "Matched"),
+    ("rejected", "Rejected"),
+    ("needs_attention", "Needs More Review"),
+)
+
+EXPERT_QUEUE_STATUS_ALIASES = {
+    "pending": "pending",
+    "pending_review": "pending",
+    "in_review": "in_review",
+    "under_review": "in_review",
+    "ai_suggested": "in_review",
+    "matched": "matched",
+    "match": "matched",
+    "accept": "matched",
+    "accepted": "matched",
+    "approved": "matched",
+    "approved_match": "matched",
+    "match_approved": "matched",
+    "rejected": "rejected",
+    "reject": "rejected",
+    "rejected_match": "rejected",
+    "match_rejected": "rejected",
+    "needs_attention": "needs_attention",
+    "needs_review": "needs_attention",
+    "needs_more_review": "needs_attention",
+    "more_review_requested": "needs_attention",
+}
+
+
+def normalize_expert_queue_status(value):
+    normalized = str(value or "").strip()
+    if not normalized:
+        return ""
+
+    key = normalized.replace("-", "_").replace(" ", "_").lower()
+    return EXPERT_QUEUE_STATUS_ALIASES.get(key, key)
 
 
 class ExpertQueueQuerySerializer(serializers.Serializer):
     search = serializers.CharField(required=False, allow_blank=True)
-    status = serializers.ChoiceField(
-        required=False,
-        choices=(
-            ("pending", "Pending"),
-            ("in_review", "In Review"),
-            ("matched", "Matched"),
-            ("needs_attention", "Needs Attention"),
-        ),
-    )
+    status = serializers.CharField(required=False, allow_blank=True)
     priority = serializers.ChoiceField(
         required=False,
         choices=(
@@ -25,6 +58,18 @@ class ExpertQueueQuerySerializer(serializers.Serializer):
         ),
     )
     ai_only = serializers.BooleanField(required=False)
+
+    def validate_status(self, value):
+        normalized = normalize_expert_queue_status(value)
+        if not normalized:
+            return ""
+
+        valid_statuses = {choice[0] for choice in EXPERT_QUEUE_STATUS_CHOICES}
+        if normalized not in valid_statuses:
+            raise serializers.ValidationError(
+                "Use one of: pending, in_review, matched, rejected, needs_attention."
+            )
+        return normalized
 
 
 class ExpertActivityQuerySerializer(serializers.Serializer):
@@ -158,3 +203,10 @@ class ExpertDecisionSerializer(serializers.Serializer):
                 "Provide either candidate_id or candidate_fragment_id."
             )
         return attrs
+
+
+class ExpertBrokenEdgeReviewSerializer(serializers.Serializer):
+    review_status = serializers.ChoiceField(
+        choices=BrokenEdgeCandidate.ReviewStatus.choices,
+    )
+    note = serializers.CharField(required=False, allow_blank=True, allow_null=True)

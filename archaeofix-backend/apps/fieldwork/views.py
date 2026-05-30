@@ -1,7 +1,11 @@
 from django.db.models import Case, CharField, F, Value, When
 from django.utils import timezone
-from rest_framework import viewsets
+from rest_framework import status, viewsets
 from rest_framework.filters import OrderingFilter, SearchFilter
+from rest_framework.parsers import FormParser, MultiPartParser
+from rest_framework.permissions import AllowAny
+from rest_framework.response import Response
+from rest_framework.views import APIView
 
 from apps.common.permissions import IsAuthenticatedReadOnlyOrReferenceManager
 
@@ -16,6 +20,7 @@ from .models import (
 )
 from .serializers import (
     ContextLocusSerializer,
+    ExcavationAccessRequestSerializer,
     ExcavationSiteSerializer,
     FindSpotSerializer,
     QrTagSerializer,
@@ -23,6 +28,21 @@ from .serializers import (
     WorkUnitAssignmentSerializer,
     WorkUnitSerializer,
 )
+
+
+class ExcavationAccessRequestView(APIView):
+    authentication_classes = ()
+    permission_classes = (AllowAny,)
+    parser_classes = (MultiPartParser, FormParser)
+
+    def post(self, request, *args, **kwargs):
+        serializer = ExcavationAccessRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        site = serializer.save()
+        return Response(
+            ExcavationAccessRequestSerializer(site).data,
+            status=status.HTTP_201_CREATED,
+        )
 
 
 class ExcavationSiteViewSet(viewsets.ModelViewSet):

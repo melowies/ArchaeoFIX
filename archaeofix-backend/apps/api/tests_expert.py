@@ -6,9 +6,18 @@ from rest_framework import status
 from rest_framework.test import APITestCase
 
 from apps.accounts.models import Role, SiteMembership, User
-from apps.ceramics.models import CeramicFragment, FragmentActivity, FragmentImage
+from apps.ceramics.models import (
+    BrokenEdgeCandidate,
+    CeramicFragment,
+    FragmentActivity,
+    FragmentImage,
+)
 from apps.fieldwork.models import ContextLocus, ExcavationSite, FindSpot, Team, WorkUnit
-from apps.matching.models import AIMatchCandidate, ExpertReview
+from apps.matching.models import (
+    AIMatchCandidate,
+    ExpertReview,
+    ExpertReviewDecisionHistory,
+)
 
 
 class ExpertApiTests(APITestCase):
@@ -137,6 +146,19 @@ class ExpertApiTests(APITestCase):
             description="Secondary archive area.",
             status=WorkUnit.Status.ACTIVE,
         )
+        cls.cross_unit = WorkUnit.objects.create(
+            site=cls.active_site,
+            team=cls.team,
+            unit_code="EXP-A2-CTX102",
+            title="Same Site Archive Unit",
+            sector="North",
+            trench="A2",
+            layer="L3",
+            context_code="CTX-102",
+            qr_value="qr:expert:a2:ctx102",
+            description="Same-site archive unit for manual browsing.",
+            status=WorkUnit.Status.ACTIVE,
+        )
         cls.context = ContextLocus.objects.create(
             site=cls.active_site,
             work_unit=cls.unit,
@@ -199,8 +221,8 @@ class ExpertApiTests(APITestCase):
             fragment_part=CeramicFragment.Part.RIM,
             field_note="Manual archive search result.",
             status=CeramicFragment.Status.FINALIZED,
-            site=cls.secondary_site,
-            work_unit=cls.secondary_unit,
+            site=cls.active_site,
+            work_unit=cls.cross_unit,
             created_by=cls.expert,
         )
         cls.reviewed_fragment = CeramicFragment.objects.create(
@@ -256,9 +278,22 @@ class ExpertApiTests(APITestCase):
             source_fragment=cls.source_fragment,
             candidate_fragment=cls.ai_candidate_fragment,
             score=0.91,
+            merge_score=0.86,
+            confidence=0.93,
+            reconstruction_score=0.88,
             suggestion_source=AIMatchCandidate.SuggestionSource.AI,
             rank_order=1,
             reason="Rim arc and material align strongly.",
+            pipeline_status="probable_match",
+            pipeline_version="fragment_edge_matching:1.0",
+            pipeline_payload={
+                "match_id": "match_0001",
+                "contact_length_ratio": 0.86,
+                "edge_gap_mean_px": 2.4,
+                "score_components": {"geometry_score": 0.88},
+                "review_flags": [],
+            },
+            reconstruction_preview="demo/match-preview.png",
             generated_at=timezone.now() - timedelta(hours=5),
         )
         cls.manual_candidate = AIMatchCandidate.objects.create(
@@ -286,6 +321,20 @@ class ExpertApiTests(APITestCase):
             decision=ExpertReview.Decision.NEEDS_REVIEW,
             note="Request more trench photos before final acceptance.",
             reviewed_at=timezone.now() - timedelta(hours=2),
+        )
+        cls.broken_edge_candidate = BrokenEdgeCandidate.objects.create(
+            fragment=cls.source_fragment,
+            candidate_code="EXP-FR-001_BE001",
+            local_id="BE001",
+            start_contour_index=12,
+            end_contour_index=48,
+            contour_points=[[10, 20], [18, 24], [31, 29]],
+            simplified_points=[[10, 20], [31, 29]],
+            metrics={"length_px": 42.5, "straightness": 0.81},
+            score_components={"jagged_fracture_score": 0.84},
+            score=0.84,
+            proposal_family=BrokenEdgeCandidate.ProposalFamily.JAGGED,
+            proposal_source="scored_contour_window",
         )
 
         FragmentActivity.objects.create(
@@ -385,16 +434,69 @@ class ExpertApiTests(APITestCase):
         self.assertEqual(case_response.status_code, status.HTTP_200_OK)
         self.assertEqual(case_response.data["fragment"]["code"], self.source_fragment.fragment_code)
         self.assertEqual(case_response.data["case_summary"]["ai_suggestion_count"], 1)
+        self.assertEqual(case_response.data["fragment"]["images"][0]["caption"], "source.jpg")
+        self.assertEqual(case_response.data["case_summary"]["top_merge_percent"], 86.0)
+        self.assertEqual(
+            case_response.data["broken_edges"]["summary"]["candidate_count"],
+            1,
+        )
+        self.assertEqual(
+            case_response.data["broken_edges"]["candidates"][0]["candidate_code"],
+            self.broken_edge_candidate.candidate_code,
+        )
 
         explorer_response = self.client.get(
             reverse("expert-match-explorer", args=[self.source_fragment.id]),
-            {"mode": "manual", "search": self.manual_candidate_fragment.fragment_code},
+            {
+                "mode": "manual",
+                "search": self.manual_candidate_fragment.fragment_code,
+            },
         )
         self.assertEqual(explorer_response.status_code, status.HTTP_200_OK)
         self.assertGreaterEqual(len(explorer_response.data["manual_results"]), 1)
         self.assertEqual(
             explorer_response.data["manual_results"][0]["fragment"]["code"],
             self.manual_candidate_fragment.fragment_code,
+        )
+        self.assertEqual(
+            explorer_response.data["manual_results"][0]["source"],
+            "MANUAL_RESULT",
+        )
+        self.assertIsNone(
+            explorer_response.data["manual_results"][0]["candidate_id"]
+        )
+
+        sitewide_response = self.client.get(
+            reverse("expert-match-explorer", args=[self.source_fragment.id]),
+            {"mode": "manual"},
+        )
+        self.assertEqual(sitewide_response.status_code, status.HTTP_200_OK)
+        sitewide_results = sitewide_response.data["manual_results"]
+        sitewide_codes = [item["fragment"]["code"] for item in sitewide_results]
+        self.assertIn(
+            self.manual_candidate_fragment.fragment_code,
+            sitewide_codes,
+        )
+        self.assertNotIn(self.source_fragment.fragment_code, sitewide_codes)
+        self.assertTrue(
+            all(
+                item["fragment"]["site"]["id"] == self.active_site.id
+                for item in sitewide_results
+            )
+        )
+
+        fragment_part_response = self.client.get(
+            reverse("expert-match-explorer", args=[self.source_fragment.id]),
+            {"mode": "manual", "search": "RIM"},
+        )
+        self.assertEqual(fragment_part_response.status_code, status.HTTP_200_OK)
+        fragment_part_codes = [
+            item["fragment"]["code"]
+            for item in fragment_part_response.data["manual_results"]
+        ]
+        self.assertIn(
+            self.manual_candidate_fragment.fragment_code,
+            fragment_part_codes,
         )
 
         comparison_response = self.client.get(
@@ -405,6 +507,15 @@ class ExpertApiTests(APITestCase):
         self.assertEqual(
             comparison_response.data["candidate"]["fragment"]["code"],
             self.ai_candidate_fragment.fragment_code,
+        )
+        self.assertEqual(
+            comparison_response.data["candidate"]["pipeline_status"],
+            "probable_match",
+        )
+        self.assertEqual(comparison_response.data["candidate"]["merge_score_percent"], 86.0)
+        self.assertEqual(
+            comparison_response.data["comparison"]["pipeline_metrics"]["match_id"],
+            "match_0001",
         )
 
     def test_comparison_and_manual_search_treat_missing_attributes_as_manual_checks(self):
@@ -435,8 +546,8 @@ class ExpertApiTests(APITestCase):
             fragment_part="",
             field_note="Archive note without expert classification.",
             status=CeramicFragment.Status.FINALIZED,
-            site=self.secondary_site,
-            work_unit=self.secondary_unit,
+            site=self.active_site,
+            work_unit=self.cross_unit,
             created_by=self.expert,
         )
         for fragment, name in (
@@ -493,8 +604,13 @@ class ExpertApiTests(APITestCase):
 
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.source_fragment.refresh_from_db()
+        self.ai_candidate_fragment.refresh_from_db()
         self.ai_candidate.refresh_from_db()
         self.assertEqual(self.source_fragment.status, CeramicFragment.Status.MATCHED)
+        self.assertEqual(
+            self.ai_candidate_fragment.status,
+            CeramicFragment.Status.MATCHED,
+        )
         self.assertEqual(
             response.data["decision"]["decision"],
             ExpertReview.Decision.APPROVED,
@@ -502,6 +618,218 @@ class ExpertApiTests(APITestCase):
         self.assertEqual(
             self.ai_candidate.suggestion_status,
             AIMatchCandidate.SuggestionStatus.REVIEWED,
+        )
+
+    def test_accepting_match_reload_queue_and_matched_filter(self):
+        response = self.client.post(
+            reverse("expert-decision", args=[self.source_fragment.id]),
+            {
+                "candidate_id": self.ai_candidate.id,
+                "decision": "ACCEPT",
+                "note": "Accept and clear this case from the active queue.",
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+        active_queue_response = self.client.get(reverse("expert-queue"))
+        self.assertEqual(active_queue_response.status_code, status.HTTP_200_OK)
+        active_codes = [
+            record["code"] for record in active_queue_response.data["records"]
+        ]
+        self.assertNotIn(self.source_fragment.fragment_code, active_codes)
+        self.assertNotIn(self.ai_candidate_fragment.fragment_code, active_codes)
+        self.assertIn(self.reviewed_fragment.fragment_code, active_codes)
+
+        matched_response = self.client.get(
+            reverse("expert-queue"),
+            {"status": "Matched"},
+        )
+        self.assertEqual(matched_response.status_code, status.HTTP_200_OK)
+        matched_records = matched_response.data["records"]
+        matched_codes = [record["code"] for record in matched_records]
+        self.assertIn(self.source_fragment.fragment_code, matched_codes)
+        self.assertIn(self.ai_candidate_fragment.fragment_code, matched_codes)
+        self.assertTrue(
+            all(record["queue_state"] == "matched" for record in matched_records)
+        )
+
+        uppercase_response = self.client.get(
+            reverse("expert-queue"),
+            {"status": "MATCHED"},
+        )
+        self.assertEqual(uppercase_response.status_code, status.HTTP_200_OK)
+
+    def test_accept_decision_reload_case_review_renders_accepted_state(self):
+        response = self.client.post(
+            reverse("expert-decision", args=[self.source_fragment.id]),
+            {
+                "candidate_id": self.ai_candidate.id,
+                "decision": "ACCEPT",
+                "note": "Profile and fabric align; merge accepted.",
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["decision_status"], "accepted")
+        self.assertIsNotNone(response.data["match_result"])
+        self.assertEqual(
+            response.data["accepted_candidate"]["fragment"]["code"],
+            self.ai_candidate_fragment.fragment_code,
+        )
+
+        case_response = self.client.get(
+            reverse("expert-case-review", args=[self.source_fragment.id])
+        )
+        self.assertEqual(case_response.status_code, status.HTTP_200_OK)
+        self.assertEqual(case_response.data["decision_status"], "accepted")
+        self.assertEqual(
+            case_response.data["case_summary"]["decision_status"],
+            "accepted",
+        )
+        self.assertEqual(
+            case_response.data["accepted_candidate"]["fragment"]["code"],
+            self.ai_candidate_fragment.fragment_code,
+        )
+        self.assertIsNone(case_response.data["rejected_candidate"])
+        self.assertEqual(
+            case_response.data["decision_note"],
+            "Profile and fabric align; merge accepted.",
+        )
+        self.assertEqual(
+            case_response.data["decided_by"]["email"],
+            self.expert.email,
+        )
+        self.assertEqual(
+            case_response.data["accepted_candidate"]["confidence_percent"],
+            93.0,
+        )
+        self.assertEqual(
+            case_response.data["accepted_candidate"]["reconstruction_score_percent"],
+            88.0,
+        )
+        self.assertEqual(len(case_response.data["decision_history"]), 1)
+        self.assertEqual(
+            ExpertReviewDecisionHistory.objects.filter(
+                candidate=self.ai_candidate
+            ).count(),
+            1,
+        )
+
+    def test_reject_decision_reload_case_review_renders_rejected_state_and_filter(self):
+        response = self.client.post(
+            reverse("expert-decision", args=[self.source_fragment.id]),
+            {
+                "candidate_id": self.ai_candidate.id,
+                "decision": "REJECT",
+                "note": "Rim profile diverges after close comparison.",
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["decision_status"], "rejected")
+        self.assertIsNone(response.data["accepted_candidate"])
+        self.assertEqual(
+            response.data["review_result"]["message"],
+            "AI suggested this candidate, but the expert rejected the match.",
+        )
+
+        case_response = self.client.get(
+            reverse("expert-case-review", args=[self.source_fragment.id])
+        )
+        self.assertEqual(case_response.status_code, status.HTTP_200_OK)
+        self.assertEqual(case_response.data["decision_status"], "rejected")
+        self.assertEqual(case_response.data["case_summary"]["queue_state"], "rejected")
+        self.assertEqual(
+            case_response.data["rejected_candidate"]["fragment"]["code"],
+            self.ai_candidate_fragment.fragment_code,
+        )
+        self.assertEqual(
+            case_response.data["rejected_candidate"]["similarity_percent"],
+            91.0,
+        )
+        self.assertIn(
+            "expert rejected",
+            case_response.data["review_result"]["message"],
+        )
+
+        rejected_response = self.client.get(
+            reverse("expert-queue"),
+            {"status": "Rejected"},
+        )
+        self.assertEqual(rejected_response.status_code, status.HTTP_200_OK)
+        self.assertIn(
+            self.source_fragment.fragment_code,
+            [record["code"] for record in rejected_response.data["records"]],
+        )
+        self.assertTrue(
+            all(
+                record["queue_state"] == "rejected"
+                for record in rejected_response.data["records"]
+            )
+        )
+
+    def test_needs_more_review_reload_case_review_filter_and_history(self):
+        first_response = self.client.post(
+            reverse("expert-decision", args=[self.source_fragment.id]),
+            {
+                "candidate_id": self.ai_candidate.id,
+                "decision": "REJECT",
+                "note": "Initial close look raised doubts.",
+            },
+            format="json",
+        )
+        self.assertEqual(first_response.status_code, status.HTTP_200_OK)
+
+        response = self.client.post(
+            reverse("expert-decision", args=[self.source_fragment.id]),
+            {
+                "candidate_id": self.ai_candidate.id,
+                "decision": "NEEDS_MORE_REVIEW",
+                "note": "Check fresh edge photography before final call.",
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["decision_status"], "needs_more_review")
+
+        case_response = self.client.get(
+            reverse("expert-case-review", args=[self.source_fragment.id])
+        )
+        self.assertEqual(case_response.status_code, status.HTTP_200_OK)
+        self.assertEqual(case_response.data["decision_status"], "needs_more_review")
+        self.assertEqual(
+            case_response.data["case_summary"]["queue_state"],
+            "needs_attention",
+        )
+        self.assertEqual(
+            case_response.data["decision_note"],
+            "Check fresh edge photography before final call.",
+        )
+        self.assertEqual(len(case_response.data["decision_history"]), 2)
+        self.assertEqual(
+            case_response.data["decision_history"][0]["decision_status"],
+            "needs_more_review",
+        )
+        self.assertEqual(
+            case_response.data["decision_history"][1]["decision_status"],
+            "rejected",
+        )
+
+        needs_response = self.client.get(
+            reverse("expert-queue"),
+            {"status": "Needs More Review"},
+        )
+        self.assertEqual(needs_response.status_code, status.HTTP_200_OK)
+        self.assertIn(
+            self.source_fragment.fragment_code,
+            [record["code"] for record in needs_response.data["records"]],
+        )
+        self.assertTrue(
+            all(
+                record["queue_state"] == "needs_attention"
+                for record in needs_response.data["records"]
+            )
         )
 
     def test_decision_endpoint_can_surface_manual_candidate_from_fragment_id(self):
@@ -525,6 +853,33 @@ class ExpertApiTests(APITestCase):
             AIMatchCandidate.SuggestionSource.EXPERT,
         )
         self.assertEqual(surfaced_candidate.surfaced_by, self.expert)
+
+    def test_expert_can_review_broken_edge_candidate(self):
+        response = self.client.post(
+            reverse(
+                "expert-broken-edge-candidate-review",
+                args=[self.source_fragment.id, self.broken_edge_candidate.id],
+            ),
+            {
+                "review_status": BrokenEdgeCandidate.ReviewStatus.APPROVED,
+                "note": "This edge is a usable fracture candidate.",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.broken_edge_candidate.refresh_from_db()
+        self.assertEqual(
+            self.broken_edge_candidate.review_status,
+            BrokenEdgeCandidate.ReviewStatus.APPROVED,
+        )
+        self.assertEqual(self.broken_edge_candidate.reviewed_by, self.expert)
+        self.assertEqual(
+            response.data["summary"]["status_counts"][
+                BrokenEdgeCandidate.ReviewStatus.APPROVED
+            ],
+            1,
+        )
 
     def test_activity_feed_combines_field_and_expert_entries(self):
         response = self.client.get(reverse("expert-activity"))

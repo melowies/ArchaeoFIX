@@ -279,6 +279,28 @@ class Command(BaseCommand):
         ("selda", "sagalassos", Role.Name.EXPERT_ARCHAEOLOGIST, "emre", "Reference comparison"),
     )
 
+    # Extra memberships used by the mobile site-switch flow. The default active
+    # membership still matches USER_DEFINITIONS, but every demo account can move
+    # to another site where its effective role changes.
+    ROLE_TRANSITION_MEMBERSHIP_DEFINITIONS = (
+        ("selin", "sagalassos", Role.Name.FIELD_STAFF, "emre", "Legacy archive recording"),
+        ("emre", "gordion", Role.Name.EXPERT_ARCHAEOLOGIST, "selin", "External ceramic review"),
+        ("zeynep", "catalhoyuk", Role.Name.EXPERT_ARCHAEOLOGIST, "emre", "Permit-era diagnostics"),
+        ("derya", "hattusa", Role.Name.EXPERT_ARCHAEOLOGIST, "zeynep", "Mixed-role transition reviewer"),
+        ("ayse", "hattusa", Role.Name.EXPERT_ARCHAEOLOGIST, "zeynep", "Field-to-expert review practice"),
+        ("mehmet", "hattusa", Role.Name.SUPERVISOR, "zeynep", "Temporary survey lead"),
+        ("elif", "gordion", Role.Name.EXPERT_ARCHAEOLOGIST, "selin", "Field-to-expert join checks"),
+        ("can", "catalhoyuk", Role.Name.SUPERVISOR, "emre", "Temporary unit supervisor"),
+        ("deniz", "gordion", Role.Name.EXPERT_ARCHAEOLOGIST, "selin", "Cross-site specialist check"),
+        ("burcu", "catalhoyuk", Role.Name.EXPERT_ARCHAEOLOGIST, "emre", "Survey specialist exchange"),
+        ("onur", "hattusa", Role.Name.SUPERVISOR, "zeynep", "Planning supervisor rotation"),
+        ("melis", "hattusa", Role.Name.EXPERT_ARCHAEOLOGIST, "zeynep", "Image-review specialist rotation"),
+        ("kerem", "sagalassos", Role.Name.FIELD_STAFF, "emre", "Expert-to-field archive audit"),
+        ("nazli", "gordion", Role.Name.FIELD_STAFF, "selin", "Expert-to-field recording pass"),
+        ("murat", "catalhoyuk", Role.Name.FIELD_STAFF, "emre", "Expert-to-field context audit"),
+        ("selda", "catalhoyuk", Role.Name.FIELD_STAFF, "emre", "Expert-to-field comparison pass"),
+    )
+
     INVITATION_DEFINITIONS = (
         {"email": "ayse.kaya@archaeofix.org", "site_key": "gordion", "role": Role.Name.FIELD_STAFF, "status": SiteInvitation.Status.ACCEPTED, "team_key": "gordion_field", "invited_by_key": "selin", "accepted_by_key": "ayse"},
         {"email": "kerem.aydin@archaeofix.org", "site_key": "gordion", "role": Role.Name.EXPERT_ARCHAEOLOGIST, "status": SiteInvitation.Status.ACCEPTED, "team_key": "gordion_review", "invited_by_key": "selin", "accepted_by_key": "kerem"},
@@ -298,19 +320,19 @@ class Command(BaseCommand):
     }
 
     ASSIGNMENT_BLUEPRINTS = {
-        ("gordion", "A1"): {"supervisors": ["selin"], "field": ["ayse", "can"], "experts": ["kerem"]},
-        ("gordion", "A2"): {"supervisors": ["selin"], "field": ["ayse", "mehmet"], "experts": ["murat"]},
+        ("gordion", "A1"): {"supervisors": ["selin"], "field": ["ayse", "can", "nazli"], "experts": ["kerem", "deniz"]},
+        ("gordion", "A2"): {"supervisors": ["selin"], "field": ["ayse", "mehmet"], "experts": ["murat", "elif"]},
         ("gordion", "B1"): {"supervisors": ["zeynep"], "field": ["can", "melis"], "experts": ["kerem"]},
         ("gordion", "D2"): {"supervisors": ["zeynep"], "field": ["ayse", "can"], "experts": ["murat"]},
-        ("catalhoyuk", "E1"): {"supervisors": ["emre"], "field": ["elif", "ayse", "mehmet"], "experts": ["kerem"]},
-        ("catalhoyuk", "E2"): {"supervisors": ["emre"], "field": ["elif", "deniz"], "experts": ["nazli"]},
-        ("catalhoyuk", "F1"): {"supervisors": ["emre"], "field": ["elif", "melis"], "experts": ["kerem"]},
+        ("catalhoyuk", "E1"): {"supervisors": ["emre", "can"], "field": ["elif", "ayse", "mehmet", "murat"], "experts": ["kerem", "zeynep"]},
+        ("catalhoyuk", "E2"): {"supervisors": ["emre"], "field": ["elif", "deniz"], "experts": ["nazli", "burcu"]},
+        ("catalhoyuk", "F1"): {"supervisors": ["emre"], "field": ["elif", "melis", "selda"], "experts": ["kerem"]},
         ("catalhoyuk", "H1"): {"supervisors": ["emre"], "field": ["deniz", "melis"], "experts": ["nazli"]},
-        ("hattusa", "S1"): {"supervisors": ["zeynep"], "field": ["elif"], "experts": ["nazli"]},
+        ("hattusa", "S1"): {"supervisors": ["zeynep", "mehmet"], "field": ["elif"], "experts": ["nazli", "ayse"]},
         ("hattusa", "S2"): {"supervisors": ["selin"], "field": ["burcu"], "experts": ["nazli"]},
-        ("hattusa", "T2"): {"supervisors": ["zeynep"], "field": ["burcu", "elif"], "experts": ["nazli"]},
-        ("hattusa", "U1"): {"supervisors": ["selin"], "field": ["burcu"], "experts": ["nazli"]},
-        ("sagalassos", "T2"): {"supervisors": ["emre"], "field": ["can"], "experts": ["murat"]},
+        ("hattusa", "T2"): {"supervisors": ["zeynep", "onur"], "field": ["burcu", "elif"], "experts": ["nazli", "melis"]},
+        ("hattusa", "U1"): {"supervisors": ["selin"], "field": ["burcu"], "experts": ["nazli", "derya"]},
+        ("sagalassos", "T2"): {"supervisors": ["emre"], "field": ["can", "kerem"], "experts": ["murat"]},
         ("sagalassos", "U1"): {"supervisors": ["emre"], "field": ["onur"], "experts": ["selda"]},
         ("sagalassos", "W1"): {"supervisors": ["emre"], "field": ["onur", "can"], "experts": ["selda"]},
     }
@@ -559,7 +581,11 @@ class Command(BaseCommand):
     def _seed_memberships(self, users, sites, roles):
         memberships = {}
         base_time = demo_dt(2026, 3, 1, 8, 0)
-        for index, definition in enumerate(self.MEMBERSHIP_DEFINITIONS):
+        definitions = (
+            self.MEMBERSHIP_DEFINITIONS
+            + self.ROLE_TRANSITION_MEMBERSHIP_DEFINITIONS
+        )
+        for index, definition in enumerate(definitions):
             user_key, site_key, role_name, invited_by_key, assignment_label = definition
             assigned_at = base_time + timedelta(hours=index * 3)
             activated_at = assigned_at + timedelta(hours=1)
@@ -1120,3 +1146,8 @@ class Command(BaseCommand):
                 self.stdout.write(
                     f"    {definition['email']} / {definition['password']}"
                 )
+        self.stdout.write("Role transition coverage:")
+        transition_count = len(self.ROLE_TRANSITION_MEMBERSHIP_DEFINITIONS)
+        self.stdout.write(
+            f"  {transition_count} extra cross-site memberships; every demo login has at least two roles."
+        )
