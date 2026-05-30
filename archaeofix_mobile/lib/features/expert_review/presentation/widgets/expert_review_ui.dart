@@ -526,29 +526,6 @@ class ExpertStatusChip extends StatelessWidget {
   }
 }
 
-class ExpertPriorityChip extends StatelessWidget {
-  const ExpertPriorityChip({
-    super.key,
-    required this.priority,
-    this.compact = false,
-  });
-
-  final String priority;
-  final bool compact;
-
-  @override
-  Widget build(BuildContext context) {
-    final visual = expertPriorityVisual(priority);
-    return _ExpertChip(
-      label: visual.label,
-      icon: visual.icon,
-      foreground: visual.foreground,
-      background: visual.background,
-      compact: compact,
-    );
-  }
-}
-
 class _ExpertChip extends StatelessWidget {
   const _ExpertChip({
     required this.label,
@@ -567,28 +544,43 @@ class _ExpertChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
+      constraints: BoxConstraints(minHeight: compact ? 28 : 32),
       padding: EdgeInsets.symmetric(
-        horizontal: compact ? 10 : 12,
-        vertical: compact ? 6 : 7,
+        horizontal: compact ? 9 : 11,
+        vertical: compact ? 5 : 6,
       ),
       decoration: BoxDecoration(
-        color: background.withValues(alpha: 0.98),
+        color: background.withValues(alpha: 0.78),
         borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: foreground.withValues(alpha: 0.12)),
+        border: Border.all(color: foreground.withValues(alpha: 0.16)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: compact ? 13 : 15, color: foreground),
+          Container(
+            height: compact ? 17 : 19,
+            width: compact ? 17 : 19,
+            decoration: BoxDecoration(
+              color: foreground.withValues(alpha: 0.10),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            alignment: Alignment.center,
+            child: Icon(icon, size: compact ? 11 : 12, color: foreground),
+          ),
           SizedBox(width: compact ? 5 : 6),
-          Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: GoogleFonts.poppins(
-              color: foreground,
-              fontSize: compact ? 10.8 : 12.0,
-              fontWeight: FontWeight.w700,
+          ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: compact ? 128 : 154),
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: GoogleFonts.poppins(
+                color: foreground,
+                fontSize: compact ? 10.6 : 11.6,
+                fontWeight: FontWeight.w700,
+                height: 1.15,
+                letterSpacing: 0,
+              ),
             ),
           ),
         ],
@@ -1147,16 +1139,36 @@ ExpertVisual expertStatusVisual(String status) {
         icon: Icons.manage_search_rounded,
       );
     case 'matched':
+    case 'match':
+    case 'accept':
+    case 'accepted':
+    case 'approved':
+    case 'approved_match':
+    case 'match_approved':
       return const ExpertVisual(
         label: 'Matched',
         foreground: ExpertReviewPalette.sage,
         background: ExpertReviewPalette.sageSurface,
         icon: Icons.check_circle_outline_rounded,
       );
+    case 'rejected':
+    case 'reject':
+    case 'match_rejected':
+    case 'rejected_match':
+      return const ExpertVisual(
+        label: 'Rejected',
+        foreground: ExpertReviewPalette.brick,
+        background: ExpertReviewPalette.claySurface,
+        icon: Icons.block_rounded,
+      );
     case 'needs_attention':
     case 'needs attention':
+    case 'needs_more_review':
+    case 'needs more review':
+    case 'needs_review':
+    case 'needs review':
       return const ExpertVisual(
-        label: 'Needs Attention',
+        label: 'Needs More Review',
         foreground: SupervisorPalette.primaryDark,
         background: SupervisorPalette.mutedSurface,
         icon: Icons.priority_high_rounded,
@@ -1167,32 +1179,6 @@ ExpertVisual expertStatusVisual(String status) {
         foreground: SupervisorPalette.textMuted,
         background: SupervisorPalette.mutedSurface,
         icon: Icons.info_outline_rounded,
-      );
-  }
-}
-
-ExpertVisual expertPriorityVisual(String priority) {
-  switch (priority.trim().toLowerCase()) {
-    case 'high':
-      return const ExpertVisual(
-        label: 'High Priority',
-        foreground: SupervisorPalette.primaryDark,
-        background: ExpertReviewPalette.claySurface,
-        icon: Icons.whatshot_rounded,
-      );
-    case 'medium':
-      return const ExpertVisual(
-        label: 'Medium Priority',
-        foreground: SupervisorPalette.warning,
-        background: SupervisorPalette.warningSurface,
-        icon: Icons.adjust_rounded,
-      );
-    default:
-      return const ExpertVisual(
-        label: 'Low Priority',
-        foreground: ExpertReviewPalette.slate,
-        background: SupervisorPalette.border,
-        icon: Icons.circle_outlined,
       );
   }
 }

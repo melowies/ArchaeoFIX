@@ -3,6 +3,7 @@ abstract final class AppRoutes {
   static const login = '/login';
   static const signup = '/signup';
   static const forgotPassword = '/forgot-password';
+  static const setupExcavationAccess = '/setup-excavation-access';
   static const noExcavationAccess = '/no-excavation-access';
   static const supervisorDashboard = '/supervisor-dashboard';
   static const team = '/team';

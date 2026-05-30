@@ -27,6 +27,24 @@ class ExpertReviewRepository {
     return _expertReviewService.fetchCaseReview(fragmentId);
   }
 
+  Future<Map<String, dynamic>> fetchBrokenEdges(int fragmentId) {
+    return _expertReviewService.fetchBrokenEdges(fragmentId);
+  }
+
+  Future<Map<String, dynamic>> updateBrokenEdgeReview(
+    int fragmentId,
+    int candidateId, {
+    required String reviewStatus,
+    String? note,
+  }) {
+    return _expertReviewService.updateBrokenEdgeReview(
+      fragmentId,
+      candidateId,
+      reviewStatus: reviewStatus,
+      note: note,
+    );
+  }
+
   Future<Map<String, dynamic>> fetchMatchExplorer(
     int fragmentId, {
     ExpertMatchExplorerQuery query = const ExpertMatchExplorerQuery(),

@@ -661,8 +661,7 @@ class _FieldStaffUnitsPageState extends State<FieldStaffUnitsPage> {
                       builder: (context) {
                         final activeUnits = data.assignedUnits
                             .where(
-                              (unit) =>
-                                  unit.status.toLowerCase() == 'active',
+                              (unit) => unit.status.toLowerCase() == 'active',
                             )
                             .toList(growable: false);
                         final mappedUnits = activeUnits

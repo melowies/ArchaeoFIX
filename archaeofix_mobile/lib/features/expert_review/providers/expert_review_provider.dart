@@ -30,6 +30,7 @@ class ExpertReviewProvider extends ChangeNotifier {
   bool _isMatchExplorerLoading = false;
   bool _isComparisonLoading = false;
   bool _isDecisionSubmitting = false;
+  bool _isBrokenEdgeReviewSubmitting = false;
   String? _errorMessage;
 
   Map<String, dynamic>? get dashboardData => _dashboardData;
@@ -51,6 +52,7 @@ class ExpertReviewProvider extends ChangeNotifier {
   bool get isMatchExplorerLoading => _isMatchExplorerLoading;
   bool get isComparisonLoading => _isComparisonLoading;
   bool get isDecisionSubmitting => _isDecisionSubmitting;
+  bool get isBrokenEdgeReviewSubmitting => _isBrokenEdgeReviewSubmitting;
   String? get errorMessage => _errorMessage;
 
   Future<void> loadDashboard({bool forceRefresh = false}) async {
@@ -88,7 +90,6 @@ class ExpertReviewProvider extends ChangeNotifier {
     final sameQuery =
         query.search == _queueQuery.search &&
         query.status == _queueQuery.status &&
-        query.priority == _queueQuery.priority &&
         query.aiOnly == _queueQuery.aiOnly;
     if (_queueData != null && sameQuery && !forceRefresh) {
       return;
@@ -227,6 +228,43 @@ class ExpertReviewProvider extends ChangeNotifier {
     }
   }
 
+  Future<Map<String, dynamic>?> updateBrokenEdgeReview(
+    int fragmentId,
+    int candidateId, {
+    required String reviewStatus,
+    String? note,
+  }) async {
+    if (_isBrokenEdgeReviewSubmitting) {
+      return null;
+    }
+
+    _isBrokenEdgeReviewSubmitting = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    try {
+      final result = await _expertReviewRepository.updateBrokenEdgeReview(
+        fragmentId,
+        candidateId,
+        reviewStatus: reviewStatus,
+        note: note,
+      );
+      _mergeBrokenEdgeReviewResult(fragmentId, result);
+      notifyListeners();
+      return result;
+    } catch (error) {
+      _errorMessage = ApiErrorParser.fromException(
+        error,
+        fallbackMessage: 'Unable to update this broken-edge review.',
+      );
+      notifyListeners();
+      return null;
+    } finally {
+      _isBrokenEdgeReviewSubmitting = false;
+      notifyListeners();
+    }
+  }
+
   Future<void> loadComparison(
     int fragmentId, {
     int? candidateId,
@@ -325,11 +363,43 @@ class ExpertReviewProvider extends ChangeNotifier {
     _matchExplorerQuery = const ExpertMatchExplorerQuery();
     _comparisonData = null;
     _comparisonKey = null;
+    _isBrokenEdgeReviewSubmitting = false;
     _errorMessage = null;
 
     if (notify) {
       notifyListeners();
     }
+  }
+
+  void _mergeBrokenEdgeReviewResult(
+    int fragmentId,
+    Map<String, dynamic> result,
+  ) {
+    if (_caseReviewFragmentId != fragmentId || _caseReviewData == null) {
+      return;
+    }
+
+    final brokenEdges = ExpertJson.asMap(_caseReviewData!['broken_edges']);
+    final candidates = ExpertJson.asList(
+      brokenEdges['candidates'],
+    ).map(ExpertJson.asMap).toList(growable: true);
+    final updatedCandidate = ExpertJson.asMap(result['candidate']);
+    final updatedId = ExpertJson.asInt(updatedCandidate['id']);
+    final index = candidates.indexWhere(
+      (candidate) => ExpertJson.asInt(candidate['id']) == updatedId,
+    );
+    if (index >= 0) {
+      candidates[index] = updatedCandidate;
+    }
+
+    _caseReviewData = {
+      ..._caseReviewData!,
+      'broken_edges': {
+        ...brokenEdges,
+        'summary': result['summary'] ?? brokenEdges['summary'],
+        'candidates': candidates,
+      },
+    };
   }
 
   static String _comparisonCacheKey(

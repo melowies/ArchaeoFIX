@@ -404,21 +404,44 @@ class TeamSummaryCounts {
 class TeamDirectoryData {
   const TeamDirectoryData({
     required this.site,
+    required this.permissions,
     required this.summary,
     required this.members,
   });
 
   final SupervisorSite site;
+  final SitePermissions permissions;
   final TeamSummaryCounts summary;
   final List<TeamMemberSummary> members;
 
   factory TeamDirectoryData.fromJson(Map<String, dynamic> json) {
     return TeamDirectoryData(
       site: SupervisorSite.fromJson(_asMap(json['site'])),
+      permissions: SitePermissions.fromJson(_asMap(json['permissions'])),
       summary: TeamSummaryCounts.fromJson(_asMap(json['summary'])),
       members: _asList(json['members'])
           .map((item) => TeamMemberSummary.fromJson(_asMap(item)))
           .toList(growable: false),
+    );
+  }
+}
+
+class TeamMemberDetailData {
+  const TeamMemberDetailData({
+    required this.site,
+    required this.membership,
+    required this.permissions,
+  });
+
+  final SupervisorSite site;
+  final TeamMemberSummary membership;
+  final SitePermissions permissions;
+
+  factory TeamMemberDetailData.fromJson(Map<String, dynamic> json) {
+    return TeamMemberDetailData(
+      site: SupervisorSite.fromJson(_asMap(json['site'])),
+      membership: TeamMemberSummary.fromJson(_asMap(json['membership'])),
+      permissions: SitePermissions.fromJson(_asMap(json['permissions'])),
     );
   }
 }
@@ -502,17 +525,20 @@ class SiteInvitationSummary {
 class InvitationDirectoryData {
   const InvitationDirectoryData({
     required this.site,
+    required this.permissions,
     required this.summary,
     required this.invitations,
   });
 
   final SupervisorSite site;
+  final SitePermissions permissions;
   final InvitationSummaryCounts summary;
   final List<SiteInvitationSummary> invitations;
 
   factory InvitationDirectoryData.fromJson(Map<String, dynamic> json) {
     return InvitationDirectoryData(
       site: SupervisorSite.fromJson(_asMap(json['site'])),
+      permissions: SitePermissions.fromJson(_asMap(json['permissions'])),
       summary: InvitationSummaryCounts.fromJson(_asMap(json['summary'])),
       invitations: _asList(json['invitations'])
           .map((item) => SiteInvitationSummary.fromJson(_asMap(item)))
@@ -832,17 +858,20 @@ class UnitDetailRecord {
 class UnitDetailData {
   const UnitDetailData({
     required this.site,
+    required this.permissions,
     required this.unit,
     required this.availableMembers,
   });
 
   final SupervisorSite site;
+  final SitePermissions permissions;
   final UnitDetailRecord unit;
   final List<UnitAvailableMember> availableMembers;
 
   factory UnitDetailData.fromJson(Map<String, dynamic> json) {
     return UnitDetailData(
       site: SupervisorSite.fromJson(_asMap(json['site'])),
+      permissions: SitePermissions.fromJson(_asMap(json['permissions'])),
       unit: UnitDetailRecord.fromJson(_asMap(json['unit'])),
       availableMembers: _asList(json['available_members'])
           .map((item) => UnitAvailableMember.fromJson(_asMap(item)))

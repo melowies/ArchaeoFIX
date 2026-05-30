@@ -200,7 +200,8 @@ class _TeamPageState extends State<TeamPage> {
                 }
 
                 final canInvite =
-                    data.team.site.status.toLowerCase() == 'active';
+                    data.team.permissions.canInviteMembers &&
+                    data.invitations.permissions.canInviteMembers;
 
                 return RefreshIndicator(
                   color: SupervisorPalette.primary,

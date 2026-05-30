@@ -1491,7 +1491,7 @@ class _DraftPhotoCard extends StatelessWidget {
             borderRadius: BorderRadius.circular(18),
             child: AspectRatio(
               aspectRatio: 4 / 3,
-              child: Image.file(photo.file, fit: BoxFit.cover),
+              child: _DraftPhotoPreview(file: photo.file),
             ),
           ),
           const SizedBox(height: 12),
@@ -1566,6 +1566,144 @@ class _DraftPhotoCard extends StatelessWidget {
   }
 }
 
+class _DraftPhotoPreview extends StatefulWidget {
+  const _DraftPhotoPreview({required this.file});
+
+  final File file;
+
+  @override
+  State<_DraftPhotoPreview> createState() => _DraftPhotoPreviewState();
+}
+
+class _DraftPhotoPreviewState extends State<_DraftPhotoPreview> {
+  late Future<Uint8List> _bytesFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _bytesFuture = _readPhotoBytes();
+  }
+
+  @override
+  void didUpdateWidget(covariant _DraftPhotoPreview oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.file.path != widget.file.path) {
+      _bytesFuture = _readPhotoBytes();
+    }
+  }
+
+  Future<Uint8List> _readPhotoBytes() async {
+    final exists = await widget.file.exists();
+    if (!exists) {
+      throw FileSystemException(
+        'Selected photo is no longer available.',
+        widget.file.path,
+      );
+    }
+    final length = await widget.file.length();
+    if (length == 0) {
+      throw FileSystemException('Selected photo is empty.', widget.file.path);
+    }
+    return widget.file.readAsBytes();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<Uint8List>(
+      future: _bytesFuture,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          debugPrint(
+            'Draft photo preview failed for ${widget.file.path}: '
+            '${snapshot.error}',
+          );
+          return const _PhotoPreviewFallback(icon: Icons.broken_image_outlined);
+        }
+
+        final bytes = snapshot.data;
+        if (bytes == null) {
+          return const _PhotoPreviewFallback(
+            icon: Icons.photo_camera_back_outlined,
+            showProgress: true,
+          );
+        }
+
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            final devicePixelRatio = MediaQuery.devicePixelRatioOf(context);
+            final cacheWidth = (constraints.maxWidth * devicePixelRatio)
+                .round()
+                .clamp(1, 1600);
+            final cacheHeight = (constraints.maxHeight * devicePixelRatio)
+                .round()
+                .clamp(1, 1200);
+
+            return Image.memory(
+              bytes,
+              key: ValueKey(widget.file.path),
+              fit: BoxFit.cover,
+              width: double.infinity,
+              height: double.infinity,
+              cacheWidth: cacheWidth,
+              cacheHeight: cacheHeight,
+              gaplessPlayback: true,
+              filterQuality: FilterQuality.medium,
+              frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
+                if (wasSynchronouslyLoaded || frame != null) {
+                  return child;
+                }
+                return Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    const _PhotoPreviewFallback(
+                      icon: Icons.photo_camera_back_outlined,
+                      showProgress: true,
+                    ),
+                    child,
+                  ],
+                );
+              },
+              errorBuilder: (context, error, stackTrace) {
+                debugPrint(
+                  'Draft photo decode failed for ${widget.file.path}: $error',
+                );
+                return const _PhotoPreviewFallback(
+                  icon: Icons.broken_image_outlined,
+                );
+              },
+            );
+          },
+        );
+      },
+    );
+  }
+}
+
+class _PhotoPreviewFallback extends StatelessWidget {
+  const _PhotoPreviewFallback({
+    required this.icon,
+    this.showProgress = false,
+  });
+
+  final IconData icon;
+  final bool showProgress;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      color: SupervisorPalette.border.withValues(alpha: 0.45),
+      alignment: Alignment.center,
+      child: showProgress
+          ? const SizedBox(
+              width: 24,
+              height: 24,
+              child: CircularProgressIndicator(strokeWidth: 2.4),
+            )
+          : Icon(icon, color: SupervisorPalette.textMuted, size: 34),
+    );
+  }
+}
+
 class _FragmentPhotoEditorCard extends StatelessWidget {
   const _FragmentPhotoEditorCard({
     required this.photo,
@@ -1589,6 +1727,7 @@ class _FragmentPhotoEditorCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final imageUrl = resolveMediaUrl(photo.imageUrl);
     return SupervisorSurfaceCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1598,7 +1737,7 @@ class _FragmentPhotoEditorCard extends StatelessWidget {
             child: AspectRatio(
               aspectRatio: 4 / 3,
               child: Image.network(
-                photo.imageUrl,
+                imageUrl,
                 fit: BoxFit.cover,
                 errorBuilder: (_, _, _) => Container(
                   color: SupervisorPalette.border.withValues(alpha: 0.8),
@@ -1765,6 +1904,7 @@ class _NetworkPhotoCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final imageUrl = resolveMediaUrl(photo.imageUrl);
     return SizedBox(
       width: 176,
       child: Column(
@@ -1774,7 +1914,7 @@ class _NetworkPhotoCard extends StatelessWidget {
             child: ClipRRect(
               borderRadius: BorderRadius.circular(18),
               child: Image.network(
-                photo.imageUrl,
+                imageUrl,
                 width: double.infinity,
                 fit: BoxFit.cover,
                 errorBuilder: (_, _, _) => Container(

@@ -55,14 +55,14 @@ class SupervisorService {
     return SiteInvitationSummary.fromJson(_map(response.data));
   }
 
-  Future<TeamMemberSummary> fetchTeamMemberDetail(int membershipId) async {
+  Future<TeamMemberDetailData> fetchTeamMemberDetail(int membershipId) async {
     final response = await _dio.get(
       ApiEndpoints.currentSiteTeamDetail(membershipId),
     );
-    return TeamMemberSummary.fromJson(_map(_map(response.data)['membership']));
+    return TeamMemberDetailData.fromJson(_map(response.data));
   }
 
-  Future<TeamMemberSummary> updateTeamMember(
+  Future<TeamMemberDetailData> updateTeamMember(
     int membershipId, {
     String? role,
     String? assignmentLabel,
@@ -87,7 +87,7 @@ class SupervisorService {
       ApiEndpoints.currentSiteTeamDetail(membershipId),
       data: payload,
     );
-    return TeamMemberSummary.fromJson(_map(_map(response.data)['membership']));
+    return TeamMemberDetailData.fromJson(_map(response.data));
   }
 
   Future<UnitDirectoryData> fetchUnits() async {

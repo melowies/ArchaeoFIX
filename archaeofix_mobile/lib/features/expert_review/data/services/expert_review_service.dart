@@ -38,6 +38,27 @@ class ExpertReviewService {
     return ExpertJson.asMap(response.data);
   }
 
+  Future<Map<String, dynamic>> fetchBrokenEdges(int fragmentId) async {
+    final response = await _dio.get(ApiEndpoints.expertBrokenEdges(fragmentId));
+    return ExpertJson.asMap(response.data);
+  }
+
+  Future<Map<String, dynamic>> updateBrokenEdgeReview(
+    int fragmentId,
+    int candidateId, {
+    required String reviewStatus,
+    String? note,
+  }) async {
+    final response = await _dio.post(
+      ApiEndpoints.expertBrokenEdgeReview(fragmentId, candidateId),
+      data: {
+        'review_status': reviewStatus,
+        if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
+      },
+    );
+    return ExpertJson.asMap(response.data);
+  }
+
   Future<Map<String, dynamic>> fetchMatchExplorer(
     int fragmentId, {
     ExpertMatchExplorerQuery query = const ExpertMatchExplorerQuery(),

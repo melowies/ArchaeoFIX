@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -8,6 +9,7 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../app/router/app_routes.dart';
+import '../../../../core/utils/media_url_resolver.dart';
 import '../../../../shared/widgets/unit_map.dart';
 import '../../../field_staff/data/models/field_staff_models.dart';
 import '../../../field_staff/providers/field_staff_provider.dart';

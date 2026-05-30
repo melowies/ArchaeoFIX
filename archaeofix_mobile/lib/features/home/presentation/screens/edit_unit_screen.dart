@@ -280,12 +280,10 @@ class _EditUnitPageState extends State<EditUnitPage> {
                                   boundaryPoints: _boundaryPoints,
                                   nearbyUnits: _mappedReferenceUnits,
                                   onCenterSelected: (coordinate) {
-                                    setState(
-                                      () {
-                                        _selectedCenter = coordinate;
-                                        _mapError = null;
-                                      },
-                                    );
+                                    setState(() {
+                                      _selectedCenter = coordinate;
+                                      _mapError = null;
+                                    });
                                   },
                                   onBoundaryPointAdded: (coordinate) {
                                     setState(() {
@@ -312,13 +310,10 @@ class _EditUnitPageState extends State<EditUnitPage> {
                                     if (_boundaryPoints.isEmpty) {
                                       return;
                                     }
-                                    setState(
-                                      () {
-                                        _boundaryPoints =
-                                            const <MapCoordinate>[];
-                                        _mapError = null;
-                                      },
-                                    );
+                                    setState(() {
+                                      _boundaryPoints = const <MapCoordinate>[];
+                                      _mapError = null;
+                                    });
                                   },
                                   onClearCenter: () {
                                     setState(() {

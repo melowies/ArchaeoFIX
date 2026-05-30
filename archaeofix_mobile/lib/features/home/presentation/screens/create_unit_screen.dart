@@ -88,8 +88,7 @@ class _CreateUnitPageState extends State<CreateUnitPage> {
 
   List<UnitMapItem> get _mappedReferenceUnits => widget.existingUnits
       .where(
-        (unit) =>
-            unit.hasMapGeometry && unit.status.toLowerCase() == 'active',
+        (unit) => unit.hasMapGeometry && unit.status.toLowerCase() == 'active',
       )
       .map(
         (unit) => UnitMapItem(

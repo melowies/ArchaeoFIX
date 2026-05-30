@@ -16,7 +16,7 @@ class MemberProfilePage extends StatefulWidget {
 }
 
 class _MemberProfilePageState extends State<MemberProfilePage> {
-  late Future<TeamMemberSummary> _future;
+  late Future<TeamMemberDetailData> _future;
   final _assignmentController = TextEditingController();
   final _summaryController = TextEditingController();
   final _notesController = TextEditingController();
@@ -39,12 +39,12 @@ class _MemberProfilePageState extends State<MemberProfilePage> {
     super.dispose();
   }
 
-  Future<TeamMemberSummary> _load() async {
-    final member = await context
+  Future<TeamMemberDetailData> _load() async {
+    final detail = await context
         .read<SupervisorRepository>()
         .fetchTeamMemberDetail(widget.membershipId);
-    _applyMemberDraft(member);
-    return member;
+    _applyMemberDraft(detail.membership);
+    return detail;
   }
 
   void _applyMemberDraft(TeamMemberSummary member) {
@@ -60,16 +60,19 @@ class _MemberProfilePageState extends State<MemberProfilePage> {
     await future;
   }
 
-  Future<void> _save(TeamMemberSummary member) async {
+  Future<void> _save(TeamMemberDetailData detail) async {
     FocusScope.of(context).unfocus();
     setState(() => _isSaving = true);
+    final member = detail.membership;
 
     try {
       final updated = await context
           .read<SupervisorRepository>()
           .updateTeamMember(
             widget.membershipId,
-            role: member.canEditRole ? _selectedRole : null,
+            role: detail.permissions.canManageTeam && member.canEditRole
+                ? _selectedRole
+                : null,
             assignmentLabel: _assignmentController.text.trim(),
             summary: _summaryController.text.trim(),
             responsibilitiesNotes: _notesController.text.trim(),
@@ -79,9 +82,9 @@ class _MemberProfilePageState extends State<MemberProfilePage> {
         return;
       }
 
-      _applyMemberDraft(updated);
+      _applyMemberDraft(updated.membership);
       setState(() {
-        _future = Future<TeamMemberSummary>.value(updated);
+        _future = Future<TeamMemberDetailData>.value(updated);
         _isEditing = false;
       });
 
@@ -105,8 +108,8 @@ class _MemberProfilePageState extends State<MemberProfilePage> {
     }
   }
 
-  bool _canEdit(TeamMemberSummary member) {
-    return member.status.toLowerCase() == 'active';
+  bool _canEdit(TeamMemberDetailData detail) {
+    return detail.permissions.canManageTeam;
   }
 
   @override
@@ -118,7 +121,7 @@ class _MemberProfilePageState extends State<MemberProfilePage> {
         child: Stack(
           children: [
             const Positioned.fill(child: SupervisorBackdrop()),
-            FutureBuilder<TeamMemberSummary>(
+            FutureBuilder<TeamMemberDetailData>(
               future: _future,
               builder: (context, snapshot) {
                 if (snapshot.connectionState == ConnectionState.waiting) {
@@ -140,8 +143,8 @@ class _MemberProfilePageState extends State<MemberProfilePage> {
                   );
                 }
 
-                final member = snapshot.data;
-                if (member == null) {
+                final detail = snapshot.data;
+                if (detail == null) {
                   return Padding(
                     padding: const EdgeInsets.all(24),
                     child: SupervisorAsyncError(
@@ -151,7 +154,8 @@ class _MemberProfilePageState extends State<MemberProfilePage> {
                   );
                 }
 
-                final canEdit = _canEdit(member);
+                final member = detail.membership;
+                final canEdit = _canEdit(detail);
 
                 return LayoutBuilder(
                   builder: (context, constraints) {
@@ -262,7 +266,9 @@ class _MemberProfilePageState extends State<MemberProfilePage> {
                                       ),
                                     ),
                                     const SizedBox(height: 14),
-                                    if (_isEditing && member.canEditRole)
+                                    if (_isEditing &&
+                                        canEdit &&
+                                        member.canEditRole)
                                       _RoleField(
                                         value: _selectedRole ?? member.role,
                                         onChanged: (value) {
@@ -359,7 +365,7 @@ class _MemberProfilePageState extends State<MemberProfilePage> {
                                   icon: Icons.save_outlined,
                                   onPressed: _isSaving
                                       ? null
-                                      : () => _save(member),
+                                      : () => _save(detail),
                                 ),
                                 const SizedBox(height: 10),
                                 Center(

@@ -4,10 +4,7 @@ import 'package:archaeofix_mobile/features/auth/data/models/user_model.dart';
 import 'package:archaeofix_mobile/features/auth/providers/auth_provider.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-User _buildUser({
-  required String role,
-  required bool isSupervisor,
-}) {
+User _buildUser({required String role, required bool isSupervisor}) {
   final membership = UserSiteMembership(
     id: 'membership-$role',
     role: role,
@@ -92,5 +89,39 @@ void main() {
 
       expect(redirect, isNull);
     });
+
+    test('keeps setup access available before sign in', () {
+      final redirect = resolveAppRedirect(
+        location: AppRoutes.setupExcavationAccess,
+        status: AuthStatus.unauthenticated,
+        isAuthenticated: false,
+      );
+
+      expect(redirect, isNull);
+    });
+
+    test(
+      'keeps setup access available for accounts without active membership',
+      () {
+        const user = User(
+          id: 'user-no-access',
+          email: 'no-access@example.com',
+          fullName: 'No Access User',
+          isSuperuser: false,
+          isActive: true,
+          membershipsListProvided: true,
+          membershipsSourceKey: 'memberships',
+        );
+
+        final redirect = resolveAppRedirect(
+          location: AppRoutes.setupExcavationAccess,
+          status: AuthStatus.authenticated,
+          isAuthenticated: true,
+          currentUser: user,
+        );
+
+        expect(redirect, isNull);
+      },
+    );
   });
 }

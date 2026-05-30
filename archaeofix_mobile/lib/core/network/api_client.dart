@@ -35,6 +35,11 @@ class ApiClient {
     dio.interceptors.add(
       InterceptorsWrapper(
         onRequest: (options, handler) async {
+          if (_publicAuthPaths.contains(options.path)) {
+            handler.next(options);
+            return;
+          }
+
           final accessToken = await _tokenStorage.readAccessToken();
 
           if (accessToken != null && accessToken.isNotEmpty) {
@@ -93,6 +98,7 @@ class ApiClient {
     ApiEndpoints.login,
     ApiEndpoints.forgotPassword,
     ApiEndpoints.resetPassword,
+    ApiEndpoints.setupExcavationAccess,
   };
 
   Future<AuthTokens?> _refreshTokens() {

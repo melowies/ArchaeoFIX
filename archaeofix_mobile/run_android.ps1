@@ -1,5 +1,6 @@
 param(
-    [string]$DeviceId = ""
+    [string]$DeviceId = "",
+    [string]$ApiBaseUrl = ""
 )
 
 $shortPath = (cmd /c "for %I in (""$PSScriptRoot"") do @echo %~sI").Trim()
@@ -11,12 +12,21 @@ if ([string]::IsNullOrWhiteSpace($shortPath)) {
 Push-Location $shortPath
 
 try {
+    $flutterArgs = @("run")
+
     if ([string]::IsNullOrWhiteSpace($DeviceId)) {
-        flutter run
+        if (-not [string]::IsNullOrWhiteSpace($ApiBaseUrl)) {
+            $flutterArgs += "--dart-define=API_BASE_URL=$ApiBaseUrl"
+        }
     }
     else {
-        flutter run -d $DeviceId
+        $flutterArgs += @("-d", $DeviceId)
+        if (-not [string]::IsNullOrWhiteSpace($ApiBaseUrl)) {
+            $flutterArgs += "--dart-define=API_BASE_URL=$ApiBaseUrl"
+        }
     }
+
+    flutter @flutterArgs
 }
 finally {
     Pop-Location

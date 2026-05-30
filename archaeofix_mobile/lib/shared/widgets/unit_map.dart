@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -5,8 +6,22 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:latlong2/latlong.dart';
 
+import '../../core/config/env.dart';
 import '../../features/home/presentation/widgets/supervisor_ui.dart';
 import '../models/unit_geometry.dart';
+
+const _fallbackTileUrlTemplate =
+    'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+const _tileUserAgent = 'ArchaeoFIX/1.0 (com.archaeofix.mobile)';
+const _baseTileLoadTimeout = Duration(seconds: 6);
+const _mapMinimumZoom = 5.6;
+const _mapPreferredInitialMinimumZoom = 15.6;
+const _mapMaximumZoom = 19.0;
+
+String get _baseTileUrlTemplate {
+  final apiBaseUrl = Env.apiBaseUrl.replaceFirst(RegExp(r'/$'), '');
+  return '$apiBaseUrl/map/tiles/{z}/{x}/{y}.png';
+}
 
 class UnitMapItem {
   const UnitMapItem({
@@ -95,7 +110,10 @@ class _UnitMapBrowserState extends State<UnitMapBrowser> {
         .toList(growable: false);
 
     if (visibleUnits.isEmpty) {
-      return _MapEmptyState(message: widget.emptyMessage, height: widget.height);
+      return _MapEmptyState(
+        message: widget.emptyMessage,
+        height: widget.height,
+      );
     }
 
     UnitMapItem? selectedUnit;
@@ -329,118 +347,243 @@ Widget _buildMap({
   ValueChanged<MapCoordinate>? onMapTap,
   UnitGeometry? draftGeometry,
 }) {
-  final polygons = units
-      .where((unit) => unit.geometry.hasBoundary)
-      .map(
-        (unit) => Polygon(
-          points: unit.geometry.boundaryLatLngs,
-          color: unit.id == selectedUnitId
-              ? SupervisorPalette.primary.withValues(alpha: 0.18)
-              : const Color(0xFF315C67).withValues(alpha: 0.12),
-          borderColor: unit.id == selectedUnitId
-              ? SupervisorPalette.primary
-              : const Color(0xFF315C67).withValues(alpha: 0.78),
-          borderStrokeWidth: unit.id == selectedUnitId ? 2.4 : 1.6,
-        ),
-      )
-      .toList(growable: false);
+  return _UnitMapCanvas(
+    viewport: viewport,
+    units: units,
+    selectedUnitId: selectedUnitId,
+    mapController: mapController,
+    onUnitSelected: onUnitSelected,
+    onMapTap: onMapTap,
+    draftGeometry: draftGeometry,
+  );
+}
 
-  final markers = units
-      .map((unit) => MapEntry(unit, unit.focusPoint))
-      .where((entry) => entry.value != null)
-      .map(
-        (entry) => Marker(
-          point: entry.value!.latLng,
-          width: 92,
-          height: 54,
-          child: GestureDetector(
-            onTap: onUnitSelected == null
-                ? null
-                : () => onUnitSelected(entry.key),
-            child: _UnitMarkerChip(
-              label: entry.key.mapLabel,
-              selected: entry.key.id == selectedUnitId,
+class _UnitMapCanvas extends StatefulWidget {
+  const _UnitMapCanvas({
+    required this.viewport,
+    required this.units,
+    required this.selectedUnitId,
+    required this.mapController,
+    this.onUnitSelected,
+    this.onMapTap,
+    this.draftGeometry,
+  });
+
+  final _MapViewport viewport;
+  final List<UnitMapItem> units;
+  final String? selectedUnitId;
+  final MapController mapController;
+  final ValueChanged<UnitMapItem>? onUnitSelected;
+  final ValueChanged<MapCoordinate>? onMapTap;
+  final UnitGeometry? draftGeometry;
+
+  @override
+  State<_UnitMapCanvas> createState() => _UnitMapCanvasState();
+}
+
+class _UnitMapCanvasState extends State<_UnitMapCanvas> {
+  var _hasTileLoadError = false;
+  var _hasLoadedBaseTile = false;
+  var _tileLayerVersion = 0;
+  Timer? _tileLoadTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _startTileLoadTimer();
+  }
+
+  @override
+  void dispose() {
+    _tileLoadTimer?.cancel();
+    super.dispose();
+  }
+
+  void _startTileLoadTimer() {
+    _tileLoadTimer?.cancel();
+    _tileLoadTimer = Timer(_baseTileLoadTimeout, () {
+      if (!mounted || _hasLoadedBaseTile || _hasTileLoadError) {
+        return;
+      }
+      debugPrint(
+        'Base map tiles did not finish loading within '
+        '${_baseTileLoadTimeout.inSeconds}s.',
+      );
+      setState(() => _hasTileLoadError = true);
+    });
+  }
+
+  void _handleTileLoadError(
+    TileImage tile,
+    Object error,
+    StackTrace? stackTrace,
+  ) {
+    debugPrint('Base map tile failed to load (${tile.coordinates}): $error');
+    if (!mounted || _hasTileLoadError) {
+      return;
+    }
+    setState(() => _hasTileLoadError = true);
+  }
+
+  void _retryTiles() {
+    setState(() {
+      _hasTileLoadError = false;
+      _hasLoadedBaseTile = false;
+      _tileLayerVersion++;
+    });
+    _startTileLoadTimer();
+  }
+
+  Widget _trackTileLoad(BuildContext context, Widget tileWidget, TileImage tile) {
+    if (!_hasLoadedBaseTile &&
+        !tile.loadError &&
+        tile.loadFinishedAt != null) {
+      _hasLoadedBaseTile = true;
+      _tileLoadTimer?.cancel();
+      if (_hasTileLoadError) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) {
+            setState(() => _hasTileLoadError = false);
+          }
+        });
+      }
+    }
+    return tileWidget;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final polygons = widget.units
+        .where((unit) => unit.geometry.hasBoundary)
+        .map(
+          (unit) => Polygon(
+            points: unit.geometry.boundaryLatLngs,
+            color: unit.id == widget.selectedUnitId
+                ? SupervisorPalette.primary.withValues(alpha: 0.18)
+                : const Color(0xFF315C67).withValues(alpha: 0.12),
+            borderColor: unit.id == widget.selectedUnitId
+                ? SupervisorPalette.primary
+                : const Color(0xFF315C67).withValues(alpha: 0.78),
+            borderStrokeWidth: unit.id == widget.selectedUnitId ? 2.4 : 1.6,
+          ),
+        )
+        .toList(growable: false);
+
+    final markers = widget.units
+        .map((unit) => MapEntry(unit, unit.focusPoint))
+        .where((entry) => entry.value != null)
+        .map(
+          (entry) => Marker(
+            point: entry.value!.latLng,
+            width: 92,
+            height: 54,
+            child: GestureDetector(
+              onTap: widget.onUnitSelected == null
+                  ? null
+                  : () => widget.onUnitSelected!(entry.key),
+              child: _UnitMarkerChip(
+                label: entry.key.mapLabel,
+                selected: entry.key.id == widget.selectedUnitId,
+              ),
             ),
           ),
-        ),
-      )
-      .toList(growable: false);
+        )
+        .toList(growable: false);
 
-  final draftPolygons = draftGeometry != null && draftGeometry.hasBoundary
-      ? <Polygon>[
-          Polygon(
-            points: draftGeometry.boundaryLatLngs,
-            color: SupervisorPalette.primary.withValues(alpha: 0.22),
-            borderColor: SupervisorPalette.primaryDark,
-            borderStrokeWidth: 2.8,
-          ),
-        ]
-      : const <Polygon>[];
-
-  final draftMarkers = draftGeometry?.center == null
-      ? const <Marker>[]
-      : <Marker>[
-          Marker(
-            point: draftGeometry!.center!.latLng,
-            width: 88,
-            height: 56,
-            child: const _DraftCenterMarker(),
-          ),
-        ];
-  final draftPointMarkers = draftGeometry == null
-      ? const <Marker>[]
-      : draftGeometry.boundaryPoints
-          .map(
-            (point) => Marker(
-              point: point.latLng,
-              width: 18,
-              height: 18,
-              child: const _BoundaryPointMarker(),
+    final draftPolygons =
+        widget.draftGeometry != null && widget.draftGeometry!.hasBoundary
+        ? <Polygon>[
+            Polygon(
+              points: widget.draftGeometry!.boundaryLatLngs,
+              color: SupervisorPalette.primary.withValues(alpha: 0.22),
+              borderColor: SupervisorPalette.primaryDark,
+              borderStrokeWidth: 2.8,
             ),
-          )
-          .toList(growable: false);
+          ]
+        : const <Polygon>[];
 
-  return Stack(
-    children: [
-      RepaintBoundary(
-        child: FlutterMap(
-          mapController: mapController,
-          options: MapOptions(
-            initialCenter: viewport.center,
-            initialZoom: viewport.zoom,
-            interactionOptions: const InteractionOptions(
-              flags: InteractiveFlag.all & ~InteractiveFlag.rotate,
+    final draftMarkers = widget.draftGeometry?.center == null
+        ? const <Marker>[]
+        : <Marker>[
+            Marker(
+              point: widget.draftGeometry!.center!.latLng,
+              width: 88,
+              height: 56,
+              child: const _DraftCenterMarker(),
             ),
-            onTap: onMapTap == null
-                ? null
-                : (_, point) => onMapTap(
+          ];
+    final draftPointMarkers = widget.draftGeometry == null
+        ? const <Marker>[]
+        : widget.draftGeometry!.boundaryPoints
+              .map(
+                (point) => Marker(
+                  point: point.latLng,
+                  width: 18,
+                  height: 18,
+                  child: const _BoundaryPointMarker(),
+                ),
+              )
+              .toList(growable: false);
+
+    return Stack(
+      children: [
+        RepaintBoundary(
+          child: FlutterMap(
+            mapController: widget.mapController,
+            options: MapOptions(
+              initialCenter: widget.viewport.center,
+              initialZoom: widget.viewport.zoom,
+              minZoom: _mapMinimumZoom,
+              maxZoom: _mapMaximumZoom,
+              interactionOptions: const InteractionOptions(
+                flags: InteractiveFlag.all & ~InteractiveFlag.rotate,
+              ),
+              onTap: widget.onMapTap == null
+                  ? null
+                  : (_, point) => widget.onMapTap!(
                       MapCoordinate(
                         latitude: point.latitude,
                         longitude: point.longitude,
                       ),
                     ),
-          ),
-          children: [
-            TileLayer(
-              urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-              userAgentPackageName: 'com.archaeofix.mobile',
             ),
-            if (polygons.isNotEmpty) PolygonLayer(polygons: polygons),
-            if (draftPolygons.isNotEmpty) PolygonLayer(polygons: draftPolygons),
-            if (markers.isNotEmpty) MarkerLayer(markers: markers),
-            if (draftPointMarkers.isNotEmpty)
-              MarkerLayer(markers: draftPointMarkers),
-            if (draftMarkers.isNotEmpty) MarkerLayer(markers: draftMarkers),
-          ],
+            children: [
+              TileLayer(
+                key: ValueKey('site-map-tiles-$_tileLayerVersion'),
+                urlTemplate: _baseTileUrlTemplate,
+                fallbackUrl: _fallbackTileUrlTemplate,
+                tileProvider: NetworkTileProvider(
+                  headers: {'User-Agent': _tileUserAgent},
+                ),
+                userAgentPackageName: 'com.archaeofix.mobile',
+                evictErrorTileStrategy: EvictErrorTileStrategy.notVisible,
+                errorTileCallback: _handleTileLoadError,
+                tileBuilder: _trackTileLoad,
+              ),
+              if (polygons.isNotEmpty) PolygonLayer(polygons: polygons),
+              if (draftPolygons.isNotEmpty)
+                PolygonLayer(polygons: draftPolygons),
+              if (markers.isNotEmpty) MarkerLayer(markers: markers),
+              if (draftPointMarkers.isNotEmpty)
+                MarkerLayer(markers: draftPointMarkers),
+              if (draftMarkers.isNotEmpty) MarkerLayer(markers: draftMarkers),
+            ],
+          ),
         ),
-      ),
-      Positioned(
-        right: 10,
-        top: 10,
-        child: _MapZoomControls(controller: mapController),
-      ),
-    ],
-  );
+        if (_hasTileLoadError)
+          Positioned(
+            left: 10,
+            bottom: 10,
+            child: _MapTileErrorBadge(onRetry: _retryTiles),
+          ),
+        Positioned(
+          right: 10,
+          top: 10,
+          child: _MapZoomControls(controller: widget.mapController),
+        ),
+      ],
+    );
+  }
 }
 
 class _MapViewport {
@@ -475,7 +618,10 @@ class _MapViewport {
         (minLatitude + maxLatitude) / 2,
         (minLongitude + maxLongitude) / 2,
       ),
-      zoom: _zoomForSpan(maxSpan),
+      zoom: _zoomForSpan(maxSpan).clamp(
+        _mapPreferredInitialMinimumZoom,
+        _mapMaximumZoom,
+      ),
     );
   }
 }
@@ -506,10 +652,7 @@ double _zoomForSpan(double maxSpan) {
 }
 
 class _UnitMarkerChip extends StatelessWidget {
-  const _UnitMarkerChip({
-    required this.label,
-    required this.selected,
-  });
+  const _UnitMarkerChip({required this.label, required this.selected});
 
   final String label;
   final bool selected;
@@ -554,9 +697,10 @@ class _UnitMarkerChip extends StatelessWidget {
 }
 
 String _extractContextCode(String source) {
-  final match = RegExp(r'(CTX[- ]?\d+)', caseSensitive: false).firstMatch(
-    source,
-  );
+  final match = RegExp(
+    r'(CTX[- ]?\d+)',
+    caseSensitive: false,
+  ).firstMatch(source);
   if (match != null) {
     return match.group(0)!.toUpperCase().replaceAll(' ', '');
   }
@@ -590,7 +734,7 @@ class _DraftCenterMarker extends StatelessWidget {
             const SizedBox(width: 6),
             Flexible(
               child: Text(
-              'Center',
+                'Center',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: GoogleFonts.poppins(
@@ -827,6 +971,75 @@ class _MapEmptyState extends StatelessWidget {
   }
 }
 
+class _MapTileErrorBadge extends StatelessWidget {
+  const _MapTileErrorBadge({required this.onRetry});
+
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 230),
+        padding: const EdgeInsets.fromLTRB(10, 8, 8, 8),
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: 0.94),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.96)),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.12),
+              blurRadius: 10,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(
+              Icons.wifi_off_rounded,
+              size: 16,
+              color: SupervisorPalette.primaryDark,
+            ),
+            const SizedBox(width: 7),
+            Flexible(
+              child: Text(
+                'Base map unavailable',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.poppins(
+                  color: SupervisorPalette.textPrimary,
+                  fontSize: 11.2,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            const SizedBox(width: 6),
+            Tooltip(
+              message: 'Retry base map',
+              child: InkWell(
+                onTap: onRetry,
+                borderRadius: BorderRadius.circular(10),
+                child: const SizedBox(
+                  width: 28,
+                  height: 28,
+                  child: Icon(
+                    Icons.refresh_rounded,
+                    size: 16,
+                    color: SupervisorPalette.primary,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _MapZoomControls extends StatelessWidget {
   const _MapZoomControls({required this.controller});
 
@@ -834,7 +1047,10 @@ class _MapZoomControls extends StatelessWidget {
 
   void _zoomBy(double delta) {
     final camera = controller.camera;
-    final nextZoom = (camera.zoom + delta).clamp(3.0, 19.0);
+    final nextZoom = (camera.zoom + delta).clamp(
+      _mapMinimumZoom,
+      _mapMaximumZoom,
+    );
     controller.move(camera.center, nextZoom);
   }
 
@@ -843,15 +1059,9 @@ class _MapZoomControls extends StatelessWidget {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        _MapZoomButton(
-          icon: Icons.add,
-          onTap: () => _zoomBy(1),
-        ),
+        _MapZoomButton(icon: Icons.add, onTap: () => _zoomBy(1)),
         const SizedBox(height: 8),
-        _MapZoomButton(
-          icon: Icons.remove,
-          onTap: () => _zoomBy(-1),
-        ),
+        _MapZoomButton(icon: Icons.remove, onTap: () => _zoomBy(-1)),
       ],
     );
   }

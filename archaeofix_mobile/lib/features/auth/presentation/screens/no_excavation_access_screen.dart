@@ -74,7 +74,7 @@ class _NoExcavationAccessPageState extends State<NoExcavationAccessPage> {
     final membershipCount = user?.siteMemberships.length ?? 0;
     final guidance = membershipCount > 0
         ? 'This account has site memberships on record, but none are active right now. Ask a supervisor to reactivate access or switch you to an active site.'
-        : 'Ask your site supervisor to invite ${user?.email ?? 'this account email'}. Self-service access requests are not available in the app yet, so a supervisor needs to activate access first.';
+        : 'Ask your site supervisor to invite ${user?.email ?? 'this account email'}, or submit an excavation access request for admin review.';
 
     return Scaffold(
       backgroundColor: _NoAccessPalette.background,
@@ -161,6 +161,12 @@ class _NoExcavationAccessPageState extends State<NoExcavationAccessPage> {
                           ? 'Refreshing Access...'
                           : 'Refresh Access',
                       onPressed: _isRefreshing ? null : _refreshAccess,
+                    ),
+                    const SizedBox(height: 10),
+                    _PrimaryButton(
+                      label: 'Set Up Excavation Access',
+                      onPressed: () =>
+                          context.go(AppRoutes.setupExcavationAccess),
                     ),
                     const SizedBox(height: 10),
                     Center(

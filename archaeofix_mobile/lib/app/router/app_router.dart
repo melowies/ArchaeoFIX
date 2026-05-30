@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import '../../features/auth/presentation/screens/forgot_password_screen.dart';
 import '../../features/auth/presentation/screens/login_screen.dart';
 import '../../features/auth/presentation/screens/no_excavation_access_screen.dart';
+import '../../features/auth/presentation/screens/setup_excavation_access_screen.dart';
 import '../../features/auth/presentation/screens/signup_screen.dart';
 import '../../features/auth/presentation/screens/splash_screen.dart';
 import '../../features/auth/data/models/user_model.dart';
@@ -37,8 +38,7 @@ String? resolveAppRedirect({
 }) {
   final hasActiveMembership = currentUser?.hasActiveMembership ?? false;
   final shouldUseSupervisorDashboard = currentUser?.isSupervisor ?? false;
-  final shouldUseExpertDashboard =
-      currentUser?.isExpertArchaeologist ?? false;
+  final shouldUseExpertDashboard = currentUser?.isExpertArchaeologist ?? false;
   final authenticatedHome = !hasActiveMembership
       ? AppRoutes.noExcavationAccess
       : shouldUseSupervisorDashboard
@@ -46,6 +46,7 @@ String? resolveAppRedirect({
       : shouldUseExpertDashboard
       ? AppRoutes.expertDashboard
       : AppRoutes.home;
+  final isSetupAccessRoute = location == AppRoutes.setupExcavationAccess;
   final isNoAccessRoute = location == AppRoutes.noExcavationAccess;
   final isSupervisorRoute =
       location == AppRoutes.supervisorDashboard ||
@@ -89,13 +90,16 @@ String? resolveAppRedirect({
   if (!isAuthenticated) {
     return (location == AppRoutes.login ||
             location == AppRoutes.signup ||
-            location == AppRoutes.forgotPassword)
+            location == AppRoutes.forgotPassword ||
+            isSetupAccessRoute)
         ? null
         : AppRoutes.login;
   }
 
   if (!hasActiveMembership) {
-    return isNoAccessRoute ? null : AppRoutes.noExcavationAccess;
+    return (isNoAccessRoute || isSetupAccessRoute)
+        ? null
+        : AppRoutes.noExcavationAccess;
   }
 
   if (!shouldUseSupervisorDashboard && isSupervisorRoute) {
@@ -107,8 +111,7 @@ String? resolveAppRedirect({
     return authenticatedHome;
   }
 
-  if (shouldUseSupervisorDashboard &&
-      (isFieldStaffRoute || isExpertRoute)) {
+  if (shouldUseSupervisorDashboard && (isFieldStaffRoute || isExpertRoute)) {
     return AppRoutes.supervisorDashboard;
   }
 
@@ -121,6 +124,10 @@ String? resolveAppRedirect({
   }
 
   if (isNoAccessRoute) {
+    return authenticatedHome;
+  }
+
+  if (isSetupAccessRoute) {
     return authenticatedHome;
   }
 
@@ -166,6 +173,10 @@ class AppRouter {
       GoRoute(
         path: AppRoutes.forgotPassword,
         builder: (context, state) => const ForgotPasswordScreen(),
+      ),
+      GoRoute(
+        path: AppRoutes.setupExcavationAccess,
+        builder: (context, state) => const SetupExcavationAccessScreen(),
       ),
       GoRoute(
         path: AppRoutes.noExcavationAccess,

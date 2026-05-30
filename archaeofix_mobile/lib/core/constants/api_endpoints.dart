@@ -6,6 +6,7 @@ abstract final class ApiEndpoints {
   static const forgotPassword = '/auth/forgot-password/';
   static const resetPassword = '/auth/reset-password/';
   static const changePassword = '/auth/change-password/';
+  static const setupExcavationAccess = '/fieldwork/site-access-requests/';
   static const fieldHome = '/field/home/';
   static const expertDashboard = '/expert/dashboard/';
   static const expertQueue = '/expert/queue/';
@@ -83,6 +84,14 @@ abstract final class ApiEndpoints {
 
   static String expertCaseReview(int fragmentId) {
     return '/expert/fragments/$fragmentId/case-review/';
+  }
+
+  static String expertBrokenEdges(int fragmentId) {
+    return '/expert/fragments/$fragmentId/broken-edges/';
+  }
+
+  static String expertBrokenEdgeReview(int fragmentId, int candidateId) {
+    return '${expertBrokenEdges(fragmentId)}$candidateId/';
   }
 
   static String expertMatchExplorer(int fragmentId) {

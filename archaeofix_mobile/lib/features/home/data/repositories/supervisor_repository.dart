@@ -43,11 +43,11 @@ class SupervisorRepository {
     );
   }
 
-  Future<TeamMemberSummary> fetchTeamMemberDetail(int membershipId) {
+  Future<TeamMemberDetailData> fetchTeamMemberDetail(int membershipId) {
     return _supervisorService.fetchTeamMemberDetail(membershipId);
   }
 
-  Future<TeamMemberSummary> updateTeamMember(
+  Future<TeamMemberDetailData> updateTeamMember(
     int membershipId, {
     String? role,
     String? assignmentLabel,

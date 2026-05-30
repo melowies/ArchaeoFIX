@@ -2,35 +2,63 @@ class ExpertQueueQuery {
   const ExpertQueueQuery({
     this.search = '',
     this.status = '',
-    this.priority = '',
     this.aiOnly = false,
   });
 
   final String search;
   final String status;
-  final String priority;
   final bool aiOnly;
 
   ExpertQueueQuery copyWith({
     String? search,
     String? status,
-    String? priority,
     bool? aiOnly,
   }) {
     return ExpertQueueQuery(
       search: search ?? this.search,
       status: status ?? this.status,
-      priority: priority ?? this.priority,
       aiOnly: aiOnly ?? this.aiOnly,
     );
   }
 
   Map<String, dynamic> toQueryParameters() {
+    final normalizedStatus = normalizeStatus(status);
     return {
       if (search.trim().isNotEmpty) 'search': search.trim(),
-      if (status.trim().isNotEmpty) 'status': status.trim(),
-      if (priority.trim().isNotEmpty) 'priority': priority.trim(),
+      if (normalizedStatus.isNotEmpty) 'status': normalizedStatus,
       if (aiOnly) 'ai_only': true,
+    };
+  }
+
+  static String normalizeStatus(String value) {
+    final normalized = value.trim();
+    if (normalized.isEmpty) {
+      return '';
+    }
+
+    final key = normalized
+        .replaceAll('-', '_')
+        .replaceAll(RegExp(r'\s+'), '_')
+        .toLowerCase();
+    return switch (key) {
+      'pending' || 'pending_review' => 'pending',
+      'in_review' || 'under_review' || 'ai_suggested' => 'in_review',
+      'matched' ||
+      'match' ||
+      'accept' ||
+      'accepted' ||
+      'approved' ||
+      'approved_match' ||
+      'match_approved' => 'matched',
+      'rejected' ||
+      'reject' ||
+      'rejected_match' ||
+      'match_rejected' => 'rejected',
+      'needs_attention' ||
+      'needs_review' ||
+      'needs_more_review' ||
+      'more_review_requested' => 'needs_attention',
+      _ => key,
     };
   }
 }

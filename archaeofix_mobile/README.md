@@ -59,7 +59,16 @@ Example:
 API_BASE_URL=http://10.0.2.2:8000/api/v1
 ```
 
-Use your own backend host for a real device. `127.0.0.1` inside a phone is not your computer.
+Use `10.0.2.2` for the Android emulator. For a physical Android device, use
+your computer's Wi-Fi/LAN IPv4 address instead, for example:
+
+```env
+API_BASE_URL=http://192.168.1.89:8000/api/v1
+```
+
+The backend must also allow that host and should be started with
+`python manage.py runserver 0.0.0.0:8000`. `127.0.0.1` inside a phone is not
+your computer.
 
 If `.env` is missing, the app falls back to `.env.example` so the project can still boot with placeholder configuration.
 
@@ -85,6 +94,11 @@ If `flutter run` fails on Windows with an `aapt` error about `Illegal byte seque
 ```
 
 That script resolves the short `8.3` path automatically before calling `flutter run`.
+You can also override the API host without editing `.env`:
+
+```powershell
+.\run_android.ps1 -DeviceId <device-id> -ApiBaseUrl http://192.168.1.89:8000/api/v1
+```
 
 ## Backend assumptions
 

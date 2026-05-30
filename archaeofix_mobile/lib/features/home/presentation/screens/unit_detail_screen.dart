@@ -99,9 +99,7 @@ class _UnitDetailPageState extends State<UnitDetailPage> {
   Future<void> _editUnit(UnitDetailRecord unit) async {
     List<UnitSummaryItem> referenceUnits = const [];
     try {
-      final directory = await context
-          .read<SupervisorRepository>()
-          .fetchUnits();
+      final directory = await context.read<SupervisorRepository>().fetchUnits();
       referenceUnits = directory.units;
     } catch (_) {}
     if (!mounted) {
@@ -240,8 +238,7 @@ class _UnitDetailPageState extends State<UnitDetailPage> {
                   }
 
                   final canMutate =
-                      !_isMutating &&
-                      detail.site.status.toLowerCase() == 'active';
+                      !_isMutating && detail.permissions.canManageUnits;
 
                   return RefreshIndicator(
                     color: SupervisorPalette.primary,
