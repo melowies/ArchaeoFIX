@@ -34,10 +34,15 @@ uploads/
 # Backend-specific
 archaeofix-backend/.venv/
 archaeofix-backend/media/
+archaeofix-backend/.demo-media/
+archaeofix-backend/.test-media/
 archaeofix-backend/staticfiles/
+archaeofix-backend/archaeofixAI/outputs/
 
 # Flutter / Dart
 .dart_tool/
+**/.dart_tool_local/
+**/devtools_options.yaml
 .flutter-plugins
 .flutter-plugins-dependencies
 .packages
