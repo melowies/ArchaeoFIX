@@ -686,7 +686,12 @@ class SupervisorApiTests(APITestCase):
 
 class RichSeedCommandTests(APITestCase):
     def test_seed_rich_demo_data_creates_expected_counts(self):
-        call_command("seed_rich_demo_data", reset=True, stdout=StringIO())
+        call_command(
+            "seed_rich_demo_data",
+            reset=True,
+            confirm_destructive_reset=True,
+            stdout=StringIO(),
+        )
 
         self.assertEqual(User.objects.filter(is_superuser=False).count(), 16)
         self.assertEqual(
@@ -709,6 +714,24 @@ class RichSeedCommandTests(APITestCase):
             .count(),
             12,
         )
-        self.assertEqual(ExcavationSite.objects.count(), 4)
-        self.assertEqual(WorkUnit.objects.count(), 20)
+        self.assertEqual(ExcavationSite.objects.count(), 3)
+        self.assertGreaterEqual(WorkUnit.objects.count(), 18)
+        self.assertEqual(
+            WorkUnit.objects.filter(status=WorkUnit.Status.ACTIVE).count(),
+            15,
+        )
+        for site in ExcavationSite.objects.all():
+            self.assertEqual(
+                WorkUnit.objects.filter(
+                    site=site,
+                    status=WorkUnit.Status.ACTIVE,
+                ).count(),
+                5,
+            )
+            self.assertGreaterEqual(
+                WorkUnit.objects.filter(site=site)
+                .exclude(status=WorkUnit.Status.ACTIVE)
+                .count(),
+                1,
+            )
         self.assertEqual(SiteInvitation.objects.count(), 8)

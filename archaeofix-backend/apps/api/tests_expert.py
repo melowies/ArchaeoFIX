@@ -225,6 +225,34 @@ class ExpertApiTests(APITestCase):
             work_unit=cls.cross_unit,
             created_by=cls.expert,
         )
+        cls.no_image_archive_fragment = CeramicFragment.objects.create(
+            fragment_code="EXP-FR-008",
+            title="No image archive fragment",
+            description="Archive candidate without imagery should not be suggested.",
+            material="Ceramic",
+            color="Buff",
+            condition_note="No image attached",
+            fragment_part=CeramicFragment.Part.HANDLE,
+            field_note="This record is incomplete for visual comparison.",
+            status=CeramicFragment.Status.FINALIZED,
+            site=cls.active_site,
+            work_unit=cls.cross_unit,
+            created_by=cls.expert,
+        )
+        cls.placeholder_archive_fragment = CeramicFragment.objects.create(
+            fragment_code="EXP-FR-009",
+            title="Placeholder archive fragment",
+            description="Seed placeholder imagery should not be suggested.",
+            material="Ceramic",
+            color="Buff",
+            condition_note="Placeholder image",
+            fragment_part=CeramicFragment.Part.HANDLE,
+            field_note="This record uses a generated demo placeholder image.",
+            status=CeramicFragment.Status.FINALIZED,
+            site=cls.active_site,
+            work_unit=cls.cross_unit,
+            created_by=cls.expert,
+        )
         cls.reviewed_fragment = CeramicFragment.objects.create(
             fragment_code="EXP-FR-004",
             title="Reviewed fragment",
@@ -273,6 +301,14 @@ class ExpertApiTests(APITestCase):
                 image_order=0,
                 uploaded_by=cls.field_staff,
             )
+        FragmentImage.objects.create(
+            fragment=cls.placeholder_archive_fragment,
+            file_path="demo/fragments/placeholder-archive.jpg",
+            caption="placeholder",
+            is_primary=True,
+            image_order=0,
+            uploaded_by=cls.field_staff,
+        )
 
         cls.ai_candidate = AIMatchCandidate.objects.create(
             source_fragment=cls.source_fragment,
@@ -290,6 +326,30 @@ class ExpertApiTests(APITestCase):
                 "match_id": "match_0001",
                 "contact_length_ratio": 0.86,
                 "edge_gap_mean_px": 2.4,
+                "edge_gap_p90_px": 3.1,
+                "edge_gap_max_px": 4.8,
+                "edge_gap_std_px": 0.7,
+                "mask_overlap_ratio": 0.004,
+                "mask_overlap_penalty": 0.006,
+                "rotation_angle_degrees": 174.2,
+                "translation_offset_px": {"x": 18.0, "y": -4.0},
+                "matched_edge_ids": {
+                    "source": "outer_arc_005",
+                    "candidate": "outer_arc_004",
+                },
+                "join_samples": [
+                    {
+                        "source_index": 1,
+                        "candidate_index": 2,
+                        "source_xy": [10.0, 20.0],
+                        "candidate_xy": [10.8, 20.4],
+                        "gap_px": 0.9,
+                    }
+                ],
+                "preview_images": {
+                    "full_match_preview": "demo/match-preview.png",
+                    "zoom_join_preview": "demo/match-preview.png",
+                },
                 "score_components": {"geometry_score": 0.88},
                 "review_flags": [],
             },
@@ -427,6 +487,40 @@ class ExpertApiTests(APITestCase):
             newest_fragment.fragment_code,
         )
 
+    def test_queue_and_dashboard_prioritize_highest_ai_suggestion_count(self):
+        AIMatchCandidate.objects.create(
+            source_fragment=self.reviewed_fragment,
+            candidate_fragment=self.manual_candidate_fragment,
+            score=0.62,
+            suggestion_source=AIMatchCandidate.SuggestionSource.AI,
+            rank_order=2,
+            reason="Extra AI candidate should make this case sort first.",
+            generated_at=timezone.now(),
+        )
+        CeramicFragment.objects.filter(pk=self.source_fragment.pk).update(
+            updated_at=timezone.now()
+        )
+        CeramicFragment.objects.filter(pk=self.reviewed_fragment.pk).update(
+            updated_at=timezone.now() - timedelta(days=3)
+        )
+
+        queue_response = self.client.get(reverse("expert-queue"))
+
+        self.assertEqual(queue_response.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            queue_response.data["records"][0]["code"],
+            self.reviewed_fragment.fragment_code,
+        )
+        self.assertEqual(queue_response.data["records"][0]["ai_suggestion_count"], 2)
+
+        dashboard_response = self.client.get(reverse("expert-dashboard"))
+
+        self.assertEqual(dashboard_response.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            dashboard_response.data["lead_case"]["code"],
+            self.reviewed_fragment.fragment_code,
+        )
+
     def test_case_review_match_explorer_and_comparison_use_real_data(self):
         case_response = self.client.get(
             reverse("expert-case-review", args=[self.source_fragment.id])
@@ -477,6 +571,9 @@ class ExpertApiTests(APITestCase):
             self.manual_candidate_fragment.fragment_code,
             sitewide_codes,
         )
+        self.assertNotIn(self.no_image_archive_fragment.fragment_code, sitewide_codes)
+        self.assertNotIn(self.placeholder_archive_fragment.fragment_code, sitewide_codes)
+        self.assertNotIn(self.reviewed_fragment.fragment_code, sitewide_codes)
         self.assertNotIn(self.source_fragment.fragment_code, sitewide_codes)
         self.assertTrue(
             all(
@@ -499,6 +596,26 @@ class ExpertApiTests(APITestCase):
             fragment_part_codes,
         )
 
+        no_image_response = self.client.get(
+            reverse("expert-match-explorer", args=[self.source_fragment.id]),
+            {
+                "mode": "manual",
+                "search": self.no_image_archive_fragment.fragment_code,
+            },
+        )
+        self.assertEqual(no_image_response.status_code, status.HTTP_200_OK)
+        self.assertEqual(no_image_response.data["manual_results"], [])
+
+        placeholder_response = self.client.get(
+            reverse("expert-match-explorer", args=[self.source_fragment.id]),
+            {
+                "mode": "manual",
+                "search": self.placeholder_archive_fragment.fragment_code,
+            },
+        )
+        self.assertEqual(placeholder_response.status_code, status.HTTP_200_OK)
+        self.assertEqual(placeholder_response.data["manual_results"], [])
+
         comparison_response = self.client.get(
             reverse("expert-comparison", args=[self.source_fragment.id]),
             {"candidate_id": self.ai_candidate.id},
@@ -516,6 +633,21 @@ class ExpertApiTests(APITestCase):
         self.assertEqual(
             comparison_response.data["comparison"]["pipeline_metrics"]["match_id"],
             "match_0001",
+        )
+        pipeline_metrics = comparison_response.data["candidate"]["pipeline_metrics"]
+        self.assertEqual(pipeline_metrics["contact_ratio"], 0.86)
+        self.assertEqual(pipeline_metrics["mask_overlap_ratio"], 0.004)
+        self.assertEqual(
+            pipeline_metrics["matched_edge_ids"]["source"],
+            "outer_arc_005",
+        )
+        self.assertEqual(pipeline_metrics["transform"]["offset_px"]["x"], 18.0)
+        self.assertEqual(pipeline_metrics["join_samples"][0]["gap_px"], 0.9)
+        self.assertIn("zoom_join_preview", pipeline_metrics["preview_images"])
+        self.assertTrue(
+            comparison_response.data["candidate"]["reconstruction_preview_url"].endswith(
+                "demo/match-preview.png"
+            )
         )
 
     def test_comparison_and_manual_search_treat_missing_attributes_as_manual_checks(self):

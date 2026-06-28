@@ -55,24 +55,27 @@ python manage.py migrate
 python manage.py import_raw_fragment_matches
 ```
 
-The command reads `archaeofixAI/data/raw/`, creates or reuses demo-only
-`AI-DEMO-*` sites, units, contexts/loci, find spots, fragments, and media files,
-runs segmentation and pair matching, and stores the resulting match candidates,
-merge/reconstruction scores, confidence values, pipeline status, and preview
-overlays in the database.
+The command reads `archaeofixAI/data/raw/`, creates or reuses the three
+canonical demo sites (`GORDION-2026-NORTH`, `CATALHOYUK-2026-EAST`, and
+`HATTUSA-2026-SURVEY`) with at least five active units per site plus a few
+review/archive examples, distributes imported fragment photos across those
+sites/units, runs segmentation and pair matching, and stores the resulting match
+candidates, merge/reconstruction scores, confidence values, pipeline status,
+and preview overlays in the database.
 
 Demo expert logins:
 
 ```text
-kerem.aydin@archaeofix.org / ArchaeoFix-Expert1
-nazli.tuncer@archaeofix.org / ArchaeoFix-Expert1
-murat.ergin@archaeofix.org / ArchaeoFix-Expert1
-selda.karaca@archaeofix.org / ArchaeoFix-Expert1
+expert.1@archaeofix.org / ArchaeoFix-Expert1
+expert.2@archaeofix.org / ArchaeoFix-Expert1
+expert.3@archaeofix.org / ArchaeoFix-Expert1
+expert.4@archaeofix.org / ArchaeoFix-Expert1
 ```
 
 The raw-photo importer reuses the canonical rich-demo accounts and adds
 cross-site memberships for role-switch testing. It no longer creates an
-`ai.demo.*` login.
+`ai.demo.*` login or separate `AI-DEMO-*` excavation sites; older AI-only demo
+sites are retired into the canonical site records when the importer runs.
 
 Useful development variants:
 

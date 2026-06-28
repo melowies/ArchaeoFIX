@@ -90,6 +90,7 @@ class MatchingConfig:
     resample_points: int = 48
     distance_tolerance_px: float = 7.0
     strong_match_min_edge_length_px: float = 120.0
+    relative_join_length_scale: float = 0.26
     strong_match_min_score: float = 0.75
     strong_match_min_contact_length_ratio: float = 0.90
     strong_match_min_joined_edge_length_px: float = 180.0
@@ -1032,7 +1033,7 @@ def _build_match_payload(
     _prepare_matches_for_output(matches, config)
     payload = {
         "schema_version": "1.0",
-        "task": "fragment_edge_matching",
+        "task": "fragment_edge_contact_matching",
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),
         "source_output_root": relative_or_absolute(source_root, project_root),
         "fragment_count": len(fragments),
@@ -1514,9 +1515,18 @@ def _evaluate_alignment(
     std_gap = float(np.std(all_gaps))
 
     edge_length_balance = min(edge_a.length_px, edge_b.length_px) / max(edge_a.length_px, edge_b.length_px, 1.0)
+    relative_join_target = float(
+        config.relative_join_length_scale
+        * max(min(fragment_a.bbox_diagonal_px, fragment_b.bbox_diagonal_px), 1.0)
+    )
+    joined_edge_length_target = max(
+        config.strong_match_min_edge_length_px,
+        relative_join_target,
+        1.0,
+    )
     length_support_score = min(
         1.0,
-        joined_edge_length / max(config.strong_match_min_edge_length_px, 1.0),
+        joined_edge_length / joined_edge_length_target,
     )
 
     gap_mean_score = float(np.exp(-mean_gap / (tolerance * 1.35)))
@@ -1615,6 +1625,7 @@ def _evaluate_alignment(
         "geometry_score": round(geometry_score, 4),
         "gap_quality_score": round(gap_quality_score, 4),
         "length_support_score": round(float(length_support_score), 4),
+        "joined_edge_length_target_px": round(float(joined_edge_length_target), 3),
         "contact_support_score": round(float(contact_support_score), 4),
         "support_gate": round(float(support_gate), 4),
         "balance_gate": round(float(balance_gate), 4),
@@ -2281,6 +2292,7 @@ def _alignment_to_json(
             "max": match.edge_gap_max_px,
             "std": match.edge_gap_std_px,
         },
+        "join_samples": _join_samples_to_json(match),
         "joined_edge_length_px": match.joined_edge_length_px,
         "endpoint_alignment_score": match.endpoint_alignment_score,
         "texture_color_similarity_score": match.texture_color_similarity_score,
@@ -2303,6 +2315,35 @@ def _alignment_to_json(
             "overlay": relative_or_absolute(match.overlay_path, project_root) if match.overlay_path else None,
         }
     return payload
+
+
+def _join_samples_to_json(match: MatchResult, max_samples: int = 12) -> list[dict[str, Any]]:
+    config = MatchingConfig()
+    samples_a, _samples_b, geometry = _alignment_geometry_for_match(match, config)
+    transformed_b = geometry["transformed_b"]
+    nearest_a = geometry["nearest_a_for_b"]
+    gaps = geometry["b_to_a"]
+    contact_indices = np.flatnonzero(gaps <= max(config.distance_tolerance_px, 1.0))
+    if len(contact_indices) == 0:
+        contact_indices = np.argsort(gaps)[: min(len(gaps), max_samples)]
+    if len(contact_indices) > max_samples:
+        contact_indices = contact_indices[np.linspace(0, len(contact_indices) - 1, max_samples, dtype=np.int32)]
+
+    records: list[dict[str, Any]] = []
+    for index in contact_indices:
+        source_index = int(nearest_a[index])
+        source_point = samples_a[source_index]
+        candidate_point = transformed_b[int(index)]
+        records.append(
+            {
+                "source_index": source_index,
+                "candidate_index": int(index),
+                "source_xy": [round(float(source_point[0]), 3), round(float(source_point[1]), 3)],
+                "candidate_xy": [round(float(candidate_point[0]), 3), round(float(candidate_point[1]), 3)],
+                "gap_px": round(float(gaps[int(index)]), 3),
+            }
+        )
+    return records
 
 
 def _explicit_edge_candidates(

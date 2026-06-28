@@ -2,7 +2,7 @@ import uuid
 from datetime import date, datetime
 
 from django.contrib.auth.hashers import make_password
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from django.utils import timezone
 
@@ -41,28 +41,28 @@ class Command(BaseCommand):
         {
             "key": "admin",
             "email": "seed.admin@example.com",
-            "full_name": "Platform Admin",
+            "full_name": "Admin 1",
             "password": "ArchaeoFix-Admin1",
             "is_superuser": True,
         },
         {
             "key": "supervisor",
             "email": "seed.supervisor@example.com",
-            "full_name": "Selin Arman",
+            "full_name": "Supervisor 1",
             "password": "ArchaeoFix-Supervisor1",
             "is_superuser": False,
         },
         {
             "key": "field_staff",
             "email": "seed.field.staff@example.com",
-            "full_name": "Aylin Demir",
+            "full_name": "Field Staff 1",
             "password": "ArchaeoFix-Field1",
             "is_superuser": False,
         },
         {
             "key": "expert_archaeologist",
             "email": "seed.expert.archaeologist@example.com",
-            "full_name": "Dr. Kerem Aydin",
+            "full_name": "Expert 1",
             "password": "ArchaeoFix-Expert1",
             "is_superuser": False,
         },
@@ -341,10 +341,22 @@ class Command(BaseCommand):
             action="store_true",
             help="Delete existing app-domain data before reseeding.",
         )
+        parser.add_argument(
+            "--confirm-destructive-reset",
+            action="store_true",
+            help="Required with --reset because it deletes fragments, photos, reviews, sites, and users.",
+        )
 
     def handle(self, *args, **options):
         summary = self._build_summary()
         reset_requested = options["reset"]
+        if reset_requested and not options["confirm_destructive_reset"]:
+            raise CommandError(
+                "--reset deletes fragments, photo files, review decisions, "
+                "site data, memberships, and non-superuser demo accounts. "
+                "Rerun with --confirm-destructive-reset only if you have a backup "
+                "or intentionally want to wipe these records."
+            )
 
         with transaction.atomic():
             if reset_requested:

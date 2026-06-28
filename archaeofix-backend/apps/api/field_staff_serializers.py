@@ -1,7 +1,10 @@
 from rest_framework import serializers
 
 from apps.ceramics.models import CeramicFragment, FragmentImage
-from apps.fieldwork.models import ContextLocus, FindSpot, QrTag, WorkUnit
+from apps.fieldwork.models import ContextLocus, FindSpot, QrTag, WorkUnit, WorkUnitAssignment
+
+
+UNIT_NOT_ASSIGNED_MESSAGE = "This unit is not assigned to you."
 
 
 class LocationResolveSerializer(serializers.Serializer):
@@ -67,6 +70,16 @@ def _validate_qr_provenance(site, work_unit, context_locus, find_spot, qr_value)
     return qr_tag
 
 
+def validate_assigned_work_unit(membership, work_unit, field_name="work_unit_id"):
+    if not WorkUnitAssignment.objects.filter(
+        work_unit=work_unit,
+        user=membership.user,
+        assignment_role=WorkUnitAssignment.AssignmentRole.FIELD_STAFF,
+        is_active=True,
+    ).exists():
+        raise serializers.ValidationError({field_name: UNIT_NOT_ASSIGNED_MESSAGE})
+
+
 class CurrentSiteFragmentCreateSerializer(serializers.Serializer):
     work_unit_id = serializers.PrimaryKeyRelatedField(
         queryset=WorkUnit.objects.select_related("site"),
@@ -107,6 +120,7 @@ class CurrentSiteFragmentCreateSerializer(serializers.Serializer):
             raise serializers.ValidationError(
                 {"work_unit_id": "Selected work unit must belong to the active site."}
             )
+        validate_assigned_work_unit(membership, work_unit)
 
         if context_locus.site_id != membership.site_id:
             raise serializers.ValidationError(
@@ -219,6 +233,7 @@ class FieldFragmentLocationUpdateSerializer(serializers.Serializer):
             raise serializers.ValidationError(
                 {"work_unit_id": "Selected work unit must belong to the active site."}
             )
+        validate_assigned_work_unit(membership, work_unit)
 
         if context_locus.site_id != membership.site_id:
             raise serializers.ValidationError(

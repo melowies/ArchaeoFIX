@@ -15,8 +15,9 @@ const _fallbackTileUrlTemplate =
 const _tileUserAgent = 'ArchaeoFIX/1.0 (com.archaeofix.mobile)';
 const _baseTileLoadTimeout = Duration(seconds: 6);
 const _mapMinimumZoom = 5.6;
-const _mapPreferredInitialMinimumZoom = 15.6;
+const _mapInitialMaximumZoom = 14.7;
 const _mapMaximumZoom = 19.0;
+const _mapViewportPaddingFactor = 1.75;
 
 String get _baseTileUrlTemplate {
   final apiBaseUrl = Env.apiBaseUrl.replaceFirst(RegExp(r'/$'), '');
@@ -579,7 +580,10 @@ class _UnitMapCanvasState extends State<_UnitMapCanvas> {
         Positioned(
           right: 10,
           top: 10,
-          child: _MapZoomControls(controller: widget.mapController),
+          child: _MapZoomControls(
+            controller: widget.mapController,
+            viewport: widget.viewport,
+          ),
         ),
       ],
     );
@@ -612,18 +616,23 @@ class _MapViewport {
     final latitudeSpan = maxLatitude - minLatitude;
     final longitudeSpan = maxLongitude - minLongitude;
     final maxSpan = math.max(latitudeSpan, longitudeSpan);
+    final paddedSpan = maxSpan * _mapViewportPaddingFactor;
 
     return _MapViewport(
       center: LatLng(
         (minLatitude + maxLatitude) / 2,
         (minLongitude + maxLongitude) / 2,
       ),
-      zoom: _zoomForSpan(maxSpan).clamp(
-        _mapPreferredInitialMinimumZoom,
-        _mapMaximumZoom,
-      ),
+      zoom: _zoomForSpan(
+        paddedSpan,
+      ).clamp(_mapMinimumZoom, _mapInitialMaximumZoom),
     );
   }
+}
+
+@visibleForTesting
+double unitMapInitialZoomForTesting(List<LatLng> points) {
+  return _MapViewport.fromPoints(points).zoom;
 }
 
 double _zoomForSpan(double maxSpan) {
@@ -1041,9 +1050,10 @@ class _MapTileErrorBadge extends StatelessWidget {
 }
 
 class _MapZoomControls extends StatelessWidget {
-  const _MapZoomControls({required this.controller});
+  const _MapZoomControls({required this.controller, required this.viewport});
 
   final MapController controller;
+  final _MapViewport viewport;
 
   void _zoomBy(double delta) {
     final camera = controller.camera;
@@ -1054,48 +1064,74 @@ class _MapZoomControls extends StatelessWidget {
     controller.move(camera.center, nextZoom);
   }
 
+  void _fitViewport() {
+    controller.move(viewport.center, viewport.zoom);
+  }
+
   @override
   Widget build(BuildContext context) {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        _MapZoomButton(icon: Icons.add, onTap: () => _zoomBy(1)),
+        _MapZoomButton(
+          icon: Icons.center_focus_strong_rounded,
+          tooltip: 'Fit units',
+          onTap: _fitViewport,
+        ),
         const SizedBox(height: 8),
-        _MapZoomButton(icon: Icons.remove, onTap: () => _zoomBy(-1)),
+        _MapZoomButton(
+          icon: Icons.add,
+          tooltip: 'Zoom in',
+          onTap: () => _zoomBy(1),
+        ),
+        const SizedBox(height: 8),
+        _MapZoomButton(
+          icon: Icons.remove,
+          tooltip: 'Zoom out',
+          onTap: () => _zoomBy(-1),
+        ),
       ],
     );
   }
 }
 
 class _MapZoomButton extends StatelessWidget {
-  const _MapZoomButton({required this.icon, required this.onTap});
+  const _MapZoomButton({
+    required this.icon,
+    required this.tooltip,
+    required this.onTap,
+  });
 
   final IconData icon;
+  final String tooltip;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
-        child: Ink(
-          height: 38,
-          width: 38,
-          decoration: BoxDecoration(
-            color: Colors.white.withValues(alpha: 0.92),
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: Colors.white.withValues(alpha: 0.95)),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.12),
-                blurRadius: 10,
-                offset: const Offset(0, 4),
-              ),
-            ],
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(14),
+          child: Ink(
+            height: 38,
+            width: 38,
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.92),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.95)),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.12),
+                  blurRadius: 10,
+                  offset: const Offset(0, 4),
+                ),
+              ],
+            ),
+            child: Icon(icon, size: 18, color: SupervisorPalette.primaryDark),
           ),
-          child: Icon(icon, size: 18, color: SupervisorPalette.primaryDark),
         ),
       ),
     );

@@ -235,9 +235,7 @@ class _QueueState extends State<ExpertReviewQueuePage> {
               .where((record) => record.isNotEmpty)
               .toList(growable: false);
     final hasActiveFilters =
-        _search.text.trim().isNotEmpty ||
-        _status.trim().isNotEmpty ||
-        _aiOnly;
+        _search.text.trim().isNotEmpty || _status.trim().isNotEmpty || _aiOnly;
     final emptyTitle = switch (_status) {
       'matched' => 'No matched records',
       'rejected' => 'No rejected records',
@@ -3684,8 +3682,7 @@ Widget _reviewQueueMetricGrid(List<Widget> metrics) {
       } else {
         columnCount = 1;
       }
-      final itemWidth =
-          (width - (spacing * (columnCount - 1))) / columnCount;
+      final itemWidth = (width - (spacing * (columnCount - 1))) / columnCount;
 
       return Wrap(
         spacing: spacing,
@@ -7321,36 +7318,146 @@ Widget _networkEvidenceImage({
   final resolvedUrl = resolveMediaUrl(url);
   return Padding(
     padding: EdgeInsets.only(top: topPadding),
-    child: ClipRRect(
-      borderRadius: BorderRadius.circular(14),
-      child: AspectRatio(
-        aspectRatio: 16 / 10,
-        child: Image.network(
-          resolvedUrl,
-          fit: BoxFit.cover,
-          filterQuality: FilterQuality.medium,
-          loadingBuilder: (context, child, loadingProgress) {
-            if (loadingProgress == null) {
-              return child;
-            }
-            return Container(
-              color: ExpertReviewPalette.surfaceMuted,
-              alignment: Alignment.center,
-              child: const SizedBox(
-                width: 22,
-                height: 22,
-                child: CircularProgressIndicator(strokeWidth: 2),
+    child: Builder(
+      builder: (context) {
+        return ClipRRect(
+          borderRadius: BorderRadius.circular(14),
+          child: AspectRatio(
+            aspectRatio: 16 / 10,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () =>
+                      _showZoomableEvidenceImage(context, resolvedUrl, icon),
+                  child: Image.network(
+                    resolvedUrl,
+                    fit: BoxFit.cover,
+                    filterQuality: FilterQuality.medium,
+                    loadingBuilder: (context, child, loadingProgress) {
+                      if (loadingProgress == null) {
+                        return child;
+                      }
+                      return Container(
+                        color: ExpertReviewPalette.surfaceMuted,
+                        alignment: Alignment.center,
+                        child: const SizedBox(
+                          width: 22,
+                          height: 22,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                      );
+                    },
+                    errorBuilder: (context, error, stackTrace) => Container(
+                      color: ExpertReviewPalette.surfaceMuted,
+                      alignment: Alignment.center,
+                      child: Icon(icon, color: SupervisorPalette.textMuted),
+                    ),
+                  ),
+                ),
+                Positioned(
+                  right: 8,
+                  top: 8,
+                  child: GestureDetector(
+                    onTap: () =>
+                        _showZoomableEvidenceImage(context, resolvedUrl, icon),
+                    child: Tooltip(
+                      message: 'Zoom',
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.48),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.26),
+                          ),
+                        ),
+                        child: const SizedBox(
+                          height: 32,
+                          width: 32,
+                          child: Icon(
+                            Icons.zoom_in_rounded,
+                            color: Colors.white,
+                            size: 18,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    ),
+  );
+}
+
+Future<void> _showZoomableEvidenceImage(
+  BuildContext context,
+  String imageUrl,
+  IconData fallbackIcon,
+) {
+  return showDialog<void>(
+    context: context,
+    useSafeArea: false,
+    builder: (dialogContext) {
+      return Dialog.fullscreen(
+        backgroundColor: Colors.black,
+        child: SafeArea(
+          child: Stack(
+            children: [
+              Positioned.fill(
+                child: InteractiveViewer(
+                  minScale: 0.8,
+                  maxScale: 6,
+                  boundaryMargin: const EdgeInsets.all(96),
+                  child: Center(
+                    child: Image.network(
+                      imageUrl,
+                      fit: BoxFit.contain,
+                      filterQuality: FilterQuality.high,
+                      loadingBuilder: (context, child, loadingProgress) {
+                        if (loadingProgress == null) {
+                          return child;
+                        }
+                        return const SizedBox(
+                          height: 34,
+                          width: 34,
+                          child: CircularProgressIndicator(
+                            color: Colors.white,
+                            strokeWidth: 2.4,
+                          ),
+                        );
+                      },
+                      errorBuilder: (context, error, stackTrace) =>
+                          Icon(fallbackIcon, color: Colors.white70, size: 44),
+                    ),
+                  ),
+                ),
               ),
-            );
-          },
-          errorBuilder: (context, error, stackTrace) => Container(
-            color: ExpertReviewPalette.surfaceMuted,
-            alignment: Alignment.center,
-            child: Icon(icon, color: SupervisorPalette.textMuted),
+              Positioned(
+                right: 12,
+                top: 12,
+                child: Tooltip(
+                  message: 'Close',
+                  child: Material(
+                    color: Colors.white.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(16),
+                    child: IconButton(
+                      icon: const Icon(Icons.close_rounded),
+                      color: Colors.white,
+                      onPressed: () => Navigator.of(dialogContext).pop(),
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
-      ),
-    ),
+      );
+    },
   );
 }
 

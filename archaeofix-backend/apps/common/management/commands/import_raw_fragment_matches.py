@@ -13,17 +13,20 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from django.utils import timezone
 
-from apps.accounts.models import Role, SiteMembership, User
+from apps.accounts.models import Role, SiteInvitation, SiteMembership, User
 from apps.ceramics.models import CeramicFragment, FragmentActivity, FragmentImage
 from apps.fieldwork.models import (
     ContextLocus,
     ExcavationSite,
     FindSpot,
+    PermitRenewalRequest,
+    QrTag,
     Team,
     WorkUnit,
     WorkUnitAssignment,
 )
 from apps.matching.models import AIMatchCandidate
+from apps.matching.services import persist_edge_contact_matches
 
 
 SUPPORTED_IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp"}
@@ -44,24 +47,86 @@ class Command(BaseCommand):
         "match candidates for the expert mobile flow."
     )
 
+    QR_SUFFIX_ALPHABET = "abcdefghijklmnopqrstuvwxyz"
+
     SITE_BLUEPRINTS = (
         {
             "slot": "GORDION",
-            "name": "AI Demo Gordion North Mound",
+            "site_key": "gordion",
+            "site_code": "GORDION-2026-NORTH",
+            "name": "Gordion North Mound Excavation",
+            "description": "Primary active excavation site for supervisor dashboard, team operations, and local matching review.",
             "sector": "North Mound",
-            "units": (("A1", "Rim scatter concentration"), ("B2", "Profile join trench")),
+            "permit_number": "PRM-GDN-2026-014",
+            "permit_start_date": date(2026, 3, 1),
+            "permit_end_date": date(2026, 10, 31),
+            "created_by_key": "selin",
+            "approved_by_key": "selin",
+            "teams": {
+                "field": "North Mound Field Documentation",
+                "review": "Gordion Ceramic Review",
+            },
+            "units": (
+                ("A1", "North Mound Recording Area", WorkUnit.Status.ACTIVE, "field"),
+                ("A2", "Stone Alignment Sweep", WorkUnit.Status.ACTIVE, "field"),
+                ("B1", "Ceramic Concentration Review", WorkUnit.Status.ACTIVE, "review"),
+                ("C1", "Archive Comparison Ledge", WorkUnit.Status.ACTIVE, "review"),
+                ("D2", "Western Slope Exposure", WorkUnit.Status.ACTIVE, "field"),
+                ("E1", "North Gate Sampling Queue", WorkUnit.Status.IN_REVIEW, "review"),
+                ("F1", "Archive Sherd Holding Bench", WorkUnit.Status.ARCHIVED, "review"),
+            ),
         },
         {
             "slot": "CATALHOYUK",
-            "name": "AI Demo Catalhoyuk East Area",
+            "site_key": "catalhoyuk",
+            "site_code": "CATALHOYUK-2026-EAST",
+            "name": "Catalhoyuk East Research Area",
+            "description": "Secondary active site used for switch-site, invitation, unit state, and local matching coverage.",
             "sector": "East Area",
-            "units": (("E1", "Burnished ware bench"), ("F3", "House cluster ceramic spread")),
+            "permit_number": "PRM-CHY-2026-022",
+            "permit_start_date": date(2026, 2, 15),
+            "permit_end_date": date(2026, 9, 20),
+            "created_by_key": "emre",
+            "approved_by_key": "emre",
+            "teams": {
+                "field": "East Area Recording Team",
+                "review": "Catalhoyuk Specialist Review",
+            },
+            "units": (
+                ("E1", "East Sector Surface Grid", WorkUnit.Status.ACTIVE, "field"),
+                ("E2", "Layer III Diagnostic Bench", WorkUnit.Status.ACTIVE, "review"),
+                ("F1", "House Cluster Recording", WorkUnit.Status.ACTIVE, "field"),
+                ("G2", "Legacy Catalog Comparison", WorkUnit.Status.ACTIVE, "review"),
+                ("H1", "Ash Lens Review Trench", WorkUnit.Status.ACTIVE, "review"),
+                ("I1", "Oven Fill Specialist Queue", WorkUnit.Status.IN_REVIEW, "review"),
+                ("J1", "Legacy Photo Sorting Shelf", WorkUnit.Status.ARCHIVED, "review"),
+            ),
         },
         {
             "slot": "HATTUSA",
-            "name": "AI Demo Hattusa Upper City",
+            "site_key": "hattusa",
+            "site_code": "HATTUSA-2026-SURVEY",
+            "name": "Hattusa Upper City Survey",
+            "description": "Third active demo site used for local matching coverage and site switching.",
             "sector": "Upper City",
-            "units": (("S1", "Survey ceramic grid"), ("T2", "Wall alignment sample row")),
+            "permit_number": "PRM-HTT-2026-031",
+            "permit_start_date": date(2026, 4, 10),
+            "permit_end_date": date(2026, 11, 30),
+            "created_by_key": "zeynep",
+            "approved_by_key": "zeynep",
+            "teams": {
+                "field": "Survey Planning Team",
+                "review": "Permit Preparation Team",
+            },
+            "units": (
+                ("S1", "Upper City Planning Block", WorkUnit.Status.ACTIVE, "field"),
+                ("S2", "Permit Boundary Walkover", WorkUnit.Status.ACTIVE, "field"),
+                ("T1", "Prior Survey Archive Set", WorkUnit.Status.ACTIVE, "review"),
+                ("T2", "Wall Alignment Notes", WorkUnit.Status.ACTIVE, "field"),
+                ("U1", "Application Evidence Package", WorkUnit.Status.ACTIVE, "review"),
+                ("V1", "Gate Terrace Review Queue", WorkUnit.Status.IN_REVIEW, "review"),
+                ("W1", "Archive Wall Segment Shelf", WorkUnit.Status.ARCHIVED, "review"),
+            ),
         },
     )
 
@@ -72,113 +137,113 @@ class Command(BaseCommand):
     USER_BLUEPRINTS = (
         {
             "key": "selin",
-            "email": "selin.metin@archaeofix.org",
-            "full_name": "Selin Metin",
+            "email": "supervisor.1@archaeofix.org",
+            "full_name": "Supervisor 1",
             "password": "ArchaeoFix-Supervisor1",
             "role": Role.Name.SUPERVISOR,
         },
         {
             "key": "emre",
-            "email": "emre.korkmaz@archaeofix.org",
-            "full_name": "Emre Korkmaz",
+            "email": "supervisor.2@archaeofix.org",
+            "full_name": "Supervisor 2",
             "password": "ArchaeoFix-Supervisor1",
             "role": Role.Name.SUPERVISOR,
         },
         {
             "key": "zeynep",
-            "email": "zeynep.sahin@archaeofix.org",
-            "full_name": "Zeynep Sahin",
+            "email": "supervisor.3@archaeofix.org",
+            "full_name": "Supervisor 3",
             "password": "ArchaeoFix-Supervisor1",
             "role": Role.Name.SUPERVISOR,
         },
         {
             "key": "derya",
-            "email": "derya.akin@archaeofix.org",
-            "full_name": "Derya Akin",
+            "email": "mixed.role.1@archaeofix.org",
+            "full_name": "Mixed Role 1",
             "password": "ArchaeoFix-Mixed1",
             "role": Role.Name.SUPERVISOR,
         },
         {
             "key": "ayse",
-            "email": "ayse.kaya@archaeofix.org",
-            "full_name": "Ayse Kaya",
+            "email": "field.staff.1@archaeofix.org",
+            "full_name": "Field Staff 1",
             "password": "ArchaeoFix-Field1",
             "role": Role.Name.FIELD_STAFF,
         },
         {
             "key": "mehmet",
-            "email": "mehmet.demir@archaeofix.org",
-            "full_name": "Mehmet Demir",
+            "email": "field.staff.2@archaeofix.org",
+            "full_name": "Field Staff 2",
             "password": "ArchaeoFix-Field1",
             "role": Role.Name.FIELD_STAFF,
         },
         {
             "key": "elif",
-            "email": "elif.yalcin@archaeofix.org",
-            "full_name": "Elif Yalcin",
+            "email": "field.staff.3@archaeofix.org",
+            "full_name": "Field Staff 3",
             "password": "ArchaeoFix-Field1",
             "role": Role.Name.FIELD_STAFF,
         },
         {
             "key": "can",
-            "email": "can.ozdemir@archaeofix.org",
-            "full_name": "Can Ozdemir",
+            "email": "field.staff.4@archaeofix.org",
+            "full_name": "Field Staff 4",
             "password": "ArchaeoFix-Field1",
             "role": Role.Name.FIELD_STAFF,
         },
         {
             "key": "deniz",
-            "email": "deniz.arslan@archaeofix.org",
-            "full_name": "Deniz Arslan",
+            "email": "field.staff.5@archaeofix.org",
+            "full_name": "Field Staff 5",
             "password": "ArchaeoFix-Field1",
             "role": Role.Name.FIELD_STAFF,
         },
         {
             "key": "burcu",
-            "email": "burcu.aktas@archaeofix.org",
-            "full_name": "Burcu Aktas",
+            "email": "field.staff.6@archaeofix.org",
+            "full_name": "Field Staff 6",
             "password": "ArchaeoFix-Field1",
             "role": Role.Name.FIELD_STAFF,
         },
         {
             "key": "onur",
-            "email": "onur.celik@archaeofix.org",
-            "full_name": "Onur Celik",
+            "email": "field.staff.7@archaeofix.org",
+            "full_name": "Field Staff 7",
             "password": "ArchaeoFix-Field1",
             "role": Role.Name.FIELD_STAFF,
         },
         {
             "key": "melis",
-            "email": "melis.yildiz@archaeofix.org",
-            "full_name": "Melis Yildiz",
+            "email": "field.staff.8@archaeofix.org",
+            "full_name": "Field Staff 8",
             "password": "ArchaeoFix-Field1",
             "role": Role.Name.FIELD_STAFF,
         },
         {
             "key": "kerem",
-            "email": "kerem.aydin@archaeofix.org",
-            "full_name": "Dr. Kerem Aydin",
+            "email": "expert.1@archaeofix.org",
+            "full_name": "Expert 1",
             "password": "ArchaeoFix-Expert1",
             "role": Role.Name.EXPERT_ARCHAEOLOGIST,
         },
         {
             "key": "nazli",
-            "email": "nazli.tuncer@archaeofix.org",
-            "full_name": "Dr. Nazli Tuncer",
+            "email": "expert.2@archaeofix.org",
+            "full_name": "Expert 2",
             "password": "ArchaeoFix-Expert1",
             "role": Role.Name.EXPERT_ARCHAEOLOGIST,
         },
         {
             "key": "murat",
-            "email": "murat.ergin@archaeofix.org",
-            "full_name": "Dr. Murat Ergin",
+            "email": "expert.3@archaeofix.org",
+            "full_name": "Expert 3",
             "password": "ArchaeoFix-Expert1",
             "role": Role.Name.EXPERT_ARCHAEOLOGIST,
         },
         {
             "key": "selda",
-            "email": "selda.karaca@archaeofix.org",
-            "full_name": "Dr. Selda Karaca",
+            "email": "expert.4@archaeofix.org",
+            "full_name": "Expert 4",
             "password": "ArchaeoFix-Expert1",
             "role": Role.Name.EXPERT_ARCHAEOLOGIST,
         },
@@ -217,15 +282,19 @@ class Command(BaseCommand):
         ),
         "HATTUSA": (
             ("zeynep", Role.Name.SUPERVISOR),
-            ("selin", Role.Name.SUPERVISOR),
+            ("emre", Role.Name.SUPERVISOR),
             ("mehmet", Role.Name.SUPERVISOR),
-            ("onur", Role.Name.SUPERVISOR),
+            ("selin", Role.Name.FIELD_STAFF),
             ("elif", Role.Name.FIELD_STAFF),
             ("burcu", Role.Name.FIELD_STAFF),
+            ("can", Role.Name.FIELD_STAFF),
+            ("onur", Role.Name.FIELD_STAFF),
+            ("kerem", Role.Name.FIELD_STAFF),
             ("ayse", Role.Name.EXPERT_ARCHAEOLOGIST),
             ("derya", Role.Name.EXPERT_ARCHAEOLOGIST),
             ("melis", Role.Name.EXPERT_ARCHAEOLOGIST),
             ("nazli", Role.Name.EXPERT_ARCHAEOLOGIST),
+            ("murat", Role.Name.EXPERT_ARCHAEOLOGIST),
             ("selda", Role.Name.EXPERT_ARCHAEOLOGIST),
         ),
     }
@@ -264,7 +333,10 @@ class Command(BaseCommand):
         parser.add_argument(
             "--site-prefix",
             default="AI-DEMO",
-            help="Prefix used for demo-only sites and fragment codes.",
+            help=(
+                "Legacy AI-only site prefix to retire after importing into "
+                "the canonical demo sites."
+            ),
         )
         parser.add_argument(
             "--max-fragments",
@@ -333,6 +405,13 @@ class Command(BaseCommand):
             fragments_by_part_id = self._import_fragments(
                 image_paths,
                 site_prefix,
+                find_spots,
+                users,
+                summary,
+            )
+            self._retire_legacy_ai_demo_sites(
+                site_prefix,
+                sites,
                 find_spots,
                 users,
                 summary,
@@ -426,28 +505,26 @@ class Command(BaseCommand):
         return users
 
     def _ensure_demo_fieldwork(self, site_prefix, roles, users, summary):
-        today = timezone.localdate()
         sites = {}
         units = []
         find_spots = []
         preferred_active_memberships = {}
+        generated_unit_qr_values = set()
+        unit_sequence = 1
 
-        for site_index, blueprint in enumerate(self.SITE_BLUEPRINTS, start=1):
-            site_code = f"{site_prefix}-{blueprint['slot']}"
+        for blueprint in self.SITE_BLUEPRINTS:
+            site_code = blueprint["site_code"]
             site, created = ExcavationSite.objects.update_or_create(
                 site_code=site_code,
                 defaults={
                     "name": blueprint["name"],
-                    "description": (
-                        "Development-only site for importing raw ceramic photos "
-                        "and reviewing AI match candidates."
-                    ),
+                    "description": blueprint["description"],
                     "status": ExcavationSite.Status.ACTIVE,
-                    "permit_number": f"{site_prefix}-PERMIT-{site_index:02d}",
-                    "permit_start_date": date(today.year, 1, 1),
-                    "permit_end_date": date(today.year + 1, 12, 31),
-                    "created_by": users["selin"],
-                    "approved_by": users["selin"],
+                    "permit_number": blueprint["permit_number"],
+                    "permit_start_date": blueprint["permit_start_date"],
+                    "permit_end_date": blueprint["permit_end_date"],
+                    "created_by": users[blueprint["created_by_key"]],
+                    "approved_by": users[blueprint["approved_by_key"]],
                     "approved_at": timezone.now(),
                     "rejection_reason": None,
                 },
@@ -455,15 +532,18 @@ class Command(BaseCommand):
             sites[blueprint["slot"]] = site
             self._record(summary, "sites", created)
 
-            review_team, created = Team.objects.update_or_create(
-                site=site,
-                name=f"{blueprint['slot'].title()} AI Review Team",
-                defaults={
-                    "description": "Demo team for raw-photo matching review.",
-                    "is_active": True,
-                },
-            )
-            self._record(summary, "teams", created)
+            teams = {}
+            for team_key, team_name in blueprint["teams"].items():
+                team, created = Team.objects.update_or_create(
+                    site=site,
+                    name=team_name,
+                    defaults={
+                        "description": f"{team_name} operations for {site.name}.",
+                        "is_active": True,
+                    },
+                )
+                teams[team_key] = team
+                self._record(summary, "teams", created)
 
             membership_definitions = self.AI_SITE_MEMBERSHIPS[blueprint["slot"]]
             supervisor_key = next(
@@ -484,9 +564,10 @@ class Command(BaseCommand):
                         if user_key != supervisor_key
                         else None,
                         "is_active": True,
+                        "assigned_at": timezone.now(),
                         "activated_at": timezone.now(),
                         "deactivated_at": None,
-                        "assignment_label": "AI demo import",
+                        "assignment_label": "Local matching demo import",
                         "summary": (
                             "Demo account for raw-photo match review and role switching."
                         ),
@@ -502,25 +583,38 @@ class Command(BaseCommand):
                 ):
                     preferred_active_memberships.setdefault(user_key, membership)
 
-            for unit_index, (slot, title) in enumerate(blueprint["units"], start=1):
-                context_code = f"CTX-{site_index}{unit_index}0"
+            for slot, title, status_value, team_key in blueprint["units"]:
+                context_number = 100 + unit_sequence
+                context_code = f"CTX-{context_number}"
+                unit_code = f"{site_code.split('-', 1)[0]}-{slot}-CTX{context_number}"
+                unit_qr_value = (
+                    f"qr:{blueprint['site_key']}:{slot.lower()}:"
+                    f"{self._randomish_qr_suffix(blueprint['site_key'], slot, unit_sequence, 'unit')}"
+                )
+                self._remember_unique_qr_value(
+                    generated_unit_qr_values,
+                    unit_qr_value,
+                    f"{blueprint['site_key']} {slot} unit",
+                )
                 unit, created = WorkUnit.objects.update_or_create(
-                    unit_code=f"{site_code}-{slot}-{context_code}",
+                    unit_code=unit_code,
                     defaults={
                         "site": site,
-                        "team": review_team,
+                        "team": teams[team_key],
                         "title": title,
                         "sector": blueprint["sector"],
                         "trench": slot,
-                        "layer": f"L{unit_index}",
+                        "layer": f"L{(unit_sequence % 4) + 1}",
                         "context_code": context_code,
-                        "qr_value": f"qr:{site_code.lower()}:{slot.lower()}:{context_code.lower()}",
-                        "description": f"{title} used for AI matching demo fragments.",
-                        "status": WorkUnit.Status.IN_REVIEW,
+                        "qr_value": unit_qr_value,
+                        "description": f"{title} within {site.name}.",
+                        "status": status_value,
                     },
                 )
                 units.append(unit)
                 self._record(summary, "units", created)
+                self._ensure_unit_qr_tag(unit, summary)
+                unit_sequence += 1
                 recorder_key = self.SITE_RECORDERS[blueprint["slot"]]
                 reviewer_key = self.SITE_REVIEWERS[blueprint["slot"]]
                 self._ensure_unit_assignment(
@@ -535,6 +629,11 @@ class Command(BaseCommand):
                 )
 
                 for locus_index in range(1, 3):
+                    input_method = (
+                        FindSpot.InputMethod.QR
+                        if locus_index == 1
+                        else FindSpot.InputMethod.MANUAL
+                    )
                     context, created = ContextLocus.objects.update_or_create(
                         site=site,
                         work_unit=unit,
@@ -555,13 +654,20 @@ class Command(BaseCommand):
                         defaults={
                             "title": f"{title} Find Spot {locus_index}",
                             "operational_note": "Created by the raw-photo import command.",
-                            "input_method": FindSpot.InputMethod.MANUAL,
-                            "qr_value": "",
+                            "input_method": input_method,
+                            "qr_value": (
+                                f"findspot:{blueprint['site_key']}:{slot.lower()}:"
+                                f"{self._randomish_qr_suffix(blueprint['site_key'], slot, locus_index, 'findspot')}"
+                                if input_method == FindSpot.InputMethod.QR
+                                else ""
+                            ),
                             "sector": unit.sector,
                             "trench": unit.trench,
                             "layer": unit.layer,
                             "manual_description": (
-                                f"Development find spot for {context.code}."
+                                ""
+                                if input_method == FindSpot.InputMethod.QR
+                                else f"Development find spot for {context.code}."
                             ),
                         },
                     )
@@ -578,11 +684,24 @@ class Command(BaseCommand):
                     .first()
                     or ""
                 )
-            if not current_site_code.startswith(site_prefix):
+            if not current_site_code or current_site_code.startswith(site_prefix):
                 user.active_membership = membership
                 user.save(update_fields=("active_membership", "updated_at"))
 
         return sites, units, find_spots
+
+    def _remember_unique_qr_value(self, seen_values, qr_value, source):
+        if qr_value in seen_values:
+            raise CommandError(f"Duplicate QR value generated for {source}: {qr_value}")
+        seen_values.add(qr_value)
+
+    def _randomish_qr_suffix(self, *parts, length=12):
+        seed = ":".join(str(part).lower() for part in parts)
+        digest = hashlib.sha256(seed.encode("utf-8")).digest()
+        return "".join(
+            self.QR_SUFFIX_ALPHABET[byte % len(self.QR_SUFFIX_ALPHABET)]
+            for byte in digest[:length]
+        )
 
     def _ensure_unit_assignment(self, unit, user, assignment_role):
         WorkUnitAssignment.objects.update_or_create(
@@ -592,16 +711,56 @@ class Command(BaseCommand):
             defaults={"is_active": True, "assigned_at": timezone.now()},
         )
 
+    def _ensure_unit_qr_tag(self, unit, summary):
+        qr_tag = (
+            QrTag.objects.filter(
+                site=unit.site,
+                target_type=QrTag.TargetType.UNIT,
+                work_unit=unit,
+            )
+            .order_by("id")
+            .first()
+        )
+        created = qr_tag is None
+        if qr_tag is None:
+            qr_tag = QrTag(
+                site=unit.site,
+                work_unit=unit,
+                target_type=QrTag.TargetType.UNIT,
+            )
+
+        qr_tag.context_locus = None
+        qr_tag.find_spot = None
+        qr_tag.qr_value = unit.qr_value
+        qr_tag.label = f"{unit.unit_code} Unit Tag"
+        qr_tag.description = f"Operational QR for {unit.title}."
+        qr_tag.is_active = True
+        qr_tag.full_clean()
+        qr_tag.save()
+        self._record(summary, "qr_tags", created)
+
     def _import_fragments(self, image_paths, site_prefix, find_spots, users, summary):
         fragments_by_part_id = {}
+        site_slots = [blueprint["slot"] for blueprint in self.SITE_BLUEPRINTS]
+        find_spots_by_slot = {
+            slot: [
+                find_spot
+                for find_spot in find_spots
+                if self._site_slot_from_code(site_prefix, find_spot.site.site_code) == slot
+            ]
+            for slot in site_slots
+        }
         for index, image_path in enumerate(image_paths):
             part_id = self._safe_stem(image_path)
             digest = self._sha1(image_path)
-            find_spot = find_spots[index % len(find_spots)]
+            site_slot = site_slots[index % len(site_slots)]
+            slot_find_spots = find_spots_by_slot[site_slot]
+            find_spot = slot_find_spots[(index // len(site_slots)) % len(slot_find_spots)]
             site_slot = self._site_slot_from_code(site_prefix, find_spot.site.site_code)
             field_user = users[self.SITE_RECORDERS[site_slot]]
             expert_user = users[self.SITE_REVIEWERS[site_slot]]
-            fragment_code = f"{site_prefix}-FR-{digest[:10].upper()}"
+            site_code_prefix = find_spot.site.site_code.split("-", 1)[0]
+            fragment_code = f"{site_code_prefix}-RAW-FR-{digest[:10].upper()}"
             defaults = {
                 "title": f"Raw fragment photo {image_path.stem}",
                 "description": (
@@ -678,6 +837,9 @@ class Command(BaseCommand):
         return fragments_by_part_id
 
     def _site_slot_from_code(self, site_prefix, site_code):
+        for blueprint in self.SITE_BLUEPRINTS:
+            if site_code == blueprint["site_code"]:
+                return blueprint["slot"]
         slot = str(site_code).replace(f"{site_prefix}-", "", 1)
         if slot not in self.SITE_RECORDERS:
             return "GORDION"
@@ -716,6 +878,9 @@ class Command(BaseCommand):
             "source": "raw_fragment_import",
             "source_file": image_path.name,
         }
+        FragmentActivity.objects.filter(fragment=fragment).exclude(
+            site=fragment.site
+        ).update(site=fragment.site)
         if not FragmentActivity.objects.filter(
             fragment=fragment,
             action=FragmentActivity.Action.CREATED,
@@ -756,6 +921,94 @@ class Command(BaseCommand):
                 metadata__source="raw_fragment_import",
                 actor__email__in=LEGACY_AI_DEMO_EMAILS,
             ).update(actor=field_user)
+
+    def _retire_legacy_ai_demo_sites(self, site_prefix, sites, find_spots, users, summary):
+        find_spots_by_slot = defaultdict(list)
+        for find_spot in find_spots:
+            slot = self._site_slot_from_code(site_prefix, find_spot.site.site_code)
+            find_spots_by_slot[slot].append(find_spot)
+
+        for blueprint in self.SITE_BLUEPRINTS:
+            slot = blueprint["slot"]
+            legacy_site_code = f"{site_prefix}-{slot}"
+            canonical_site = sites[slot]
+            if canonical_site.site_code == legacy_site_code:
+                continue
+
+            legacy_site = ExcavationSite.objects.filter(
+                site_code=legacy_site_code
+            ).first()
+            if legacy_site is None:
+                continue
+
+            canonical_spots = find_spots_by_slot[slot]
+            if not canonical_spots:
+                canonical_spots = list(
+                    canonical_site.find_spots.select_related("work_unit").order_by("id")
+                )
+            if not canonical_spots:
+                summary["legacy_ai_sites_skipped"] += 1
+                continue
+
+            reviewer_key = self.SITE_REVIEWERS[slot]
+            moved_fragments = 0
+            legacy_fragments = CeramicFragment.objects.filter(
+                site=legacy_site
+            ).order_by("id")
+            for index, fragment in enumerate(legacy_fragments):
+                find_spot = canonical_spots[index % len(canonical_spots)]
+                update_fields = []
+                if fragment.site_id != canonical_site.id:
+                    fragment.site = canonical_site
+                    update_fields.append("site")
+                if fragment.work_unit_id != find_spot.work_unit_id:
+                    fragment.work_unit = find_spot.work_unit
+                    update_fields.append("work_unit")
+                if fragment.find_spot_id != find_spot.id:
+                    fragment.find_spot = find_spot
+                    update_fields.append("find_spot")
+                if (
+                    fragment.current_reviewer is not None
+                    and fragment.current_reviewer.email.lower() in LEGACY_AI_DEMO_EMAILS
+                ):
+                    fragment.current_reviewer = users[reviewer_key]
+                    update_fields.append("current_reviewer")
+                if update_fields:
+                    fragment.save(update_fields=update_fields + ["updated_at"])
+                FragmentActivity.objects.filter(fragment=fragment).update(
+                    site=canonical_site
+                )
+                moved_fragments += 1
+
+            legacy_memberships = SiteMembership.objects.filter(site=legacy_site)
+            for membership in legacy_memberships.select_related("user"):
+                if membership.user.active_membership_id != membership.id:
+                    continue
+                canonical_membership = SiteMembership.objects.filter(
+                    user=membership.user,
+                    site=canonical_site,
+                    is_active=True,
+                ).first()
+                if canonical_membership is not None:
+                    membership.user.active_membership = canonical_membership
+                    membership.user.save(
+                        update_fields=("active_membership", "updated_at")
+                    )
+
+            FragmentActivity.objects.filter(site=legacy_site).update(
+                site=canonical_site
+            )
+            PermitRenewalRequest.objects.filter(site=legacy_site).delete()
+            SiteInvitation.objects.filter(site=legacy_site).delete()
+            legacy_memberships.delete()
+            QrTag.objects.filter(site=legacy_site).delete()
+            FindSpot.objects.filter(site=legacy_site).delete()
+            ContextLocus.objects.filter(site=legacy_site).delete()
+            WorkUnit.objects.filter(site=legacy_site).delete()
+            Team.objects.filter(site=legacy_site).delete()
+            legacy_site.delete()
+            summary["legacy_ai_sites_deleted"] += 1
+            summary["legacy_ai_fragments_moved"] += moved_fragments
 
     def _retire_legacy_ai_demo_users(self, summary):
         legacy_users = User.objects.filter(
@@ -843,58 +1096,17 @@ class Command(BaseCommand):
         return payload
 
     def _persist_matches(self, payload, fragments_by_part_id, ai_root, summary):
-        directional_matches = defaultdict(list)
-        for raw_match in payload.get("matches", []):
-            fragment_a = fragments_by_part_id.get(str(raw_match.get("fragment_a_id")))
-            fragment_b = fragments_by_part_id.get(str(raw_match.get("fragment_b_id")))
-            if fragment_a is None or fragment_b is None or fragment_a.id == fragment_b.id:
-                continue
-            directional_matches[fragment_a.id].append((fragment_a, fragment_b, raw_match, False))
-            directional_matches[fragment_b.id].append((fragment_b, fragment_a, raw_match, True))
-
-        touched_source_ids = set()
-        for source_id, rows in directional_matches.items():
-            rows.sort(key=lambda row: float(row[2].get("match_score") or 0.0), reverse=True)
-            for rank, (source, candidate_fragment, raw_match, reversed_direction) in enumerate(rows, start=1):
-                candidate, created = AIMatchCandidate.objects.update_or_create(
-                    source_fragment=source,
-                    candidate_fragment=candidate_fragment,
-                    defaults={
-                        "score": self._score_decimal(raw_match.get("match_score")),
-                        "merge_score": self._score_decimal_or_none(
-                            raw_match.get("contact_length_ratio")
-                        ),
-                        "confidence": self._score_decimal_or_none(
-                            raw_match.get("confidence", raw_match.get("match_score"))
-                        ),
-                        "reconstruction_score": self._score_decimal_or_none(
-                            (raw_match.get("score_components") or {}).get("geometry_score")
-                            or raw_match.get("match_score")
-                        ),
-                        "suggestion_source": AIMatchCandidate.SuggestionSource.AI,
-                        "rank_order": rank,
-                        "reason": self._match_reason(raw_match, source, candidate_fragment),
-                        "pipeline_status": str(raw_match.get("status") or ""),
-                        "pipeline_version": (
-                            f"{payload.get('task', 'fragment_edge_matching')}:"
-                            f"{payload.get('schema_version', '1.0')}"
-                        ),
-                        "pipeline_payload": self._payload_for_direction(
-                            raw_match,
-                            reversed_direction,
-                        ),
-                        "generated_at": timezone.now(),
-                    },
-                )
-                self._store_preview(candidate, raw_match, ai_root)
-                self._record(summary, "ai_match_candidates", created)
-                touched_source_ids.add(source.id)
-
-        if touched_source_ids:
-            CeramicFragment.objects.filter(
-                id__in=touched_source_ids,
-                status=CeramicFragment.Status.PENDING_REVIEW,
-            ).update(status=CeramicFragment.Status.AI_SUGGESTED)
+        before_created = summary.get("ai_match_candidates_created", 0)
+        before_updated = summary.get("ai_match_candidates_updated", 0)
+        persist_edge_contact_matches(
+            payload=payload,
+            fragments_by_part_id=fragments_by_part_id,
+            ai_root=ai_root,
+            summary=summary,
+        )
+        created = summary.get("ai_match_candidates_created", 0) - before_created
+        updated = summary.get("ai_match_candidates_updated", 0) - before_updated
+        summary["ai_match_candidates"] += created + updated
 
     def _payload_for_direction(self, raw_match, reversed_direction):
         payload = dict(raw_match)
@@ -1020,8 +1232,8 @@ class Command(BaseCommand):
                 f"{summary['ai_match_candidates_reused']}"
             )
         self.stdout.write("Demo expert logins:")
-        self.stdout.write("  kerem.aydin@archaeofix.org / ArchaeoFix-Expert1")
-        self.stdout.write("  nazli.tuncer@archaeofix.org / ArchaeoFix-Expert1")
-        self.stdout.write("  murat.ergin@archaeofix.org / ArchaeoFix-Expert1")
-        self.stdout.write("  selda.karaca@archaeofix.org / ArchaeoFix-Expert1")
+        self.stdout.write("  expert.1@archaeofix.org / ArchaeoFix-Expert1")
+        self.stdout.write("  expert.2@archaeofix.org / ArchaeoFix-Expert1")
+        self.stdout.write("  expert.3@archaeofix.org / ArchaeoFix-Expert1")
+        self.stdout.write("  expert.4@archaeofix.org / ArchaeoFix-Expert1")
         self.stdout.write("No AI-only login is created by this command.")

@@ -1,5 +1,6 @@
 from datetime import timedelta
 from io import StringIO
+from unittest.mock import patch
 
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
@@ -125,6 +126,21 @@ class FieldStaffApiTests(APITestCase):
             center_longitude=32.8383,
             status=WorkUnit.Status.IN_REVIEW,
         )
+        cls.unassigned_unit = WorkUnit.objects.create(
+            site=cls.active_site,
+            team=cls.team,
+            unit_code="FIELD-C3-CTX103",
+            title="Unassigned Test Unit",
+            sector="East",
+            trench="C3",
+            layer="L3",
+            context_code="CTX-103",
+            qr_value="qr:field:c3:unit",
+            description="Active unit without a field staff assignment.",
+            center_latitude=39.9238,
+            center_longitude=32.8391,
+            status=WorkUnit.Status.ACTIVE,
+        )
 
         cls.context_a1 = ContextLocus.objects.create(
             site=cls.active_site,
@@ -164,6 +180,25 @@ class FieldStaffApiTests(APITestCase):
             trench=cls.unit_a.trench,
             layer=cls.unit_a.layer,
         )
+        cls.context_c1 = ContextLocus.objects.create(
+            site=cls.active_site,
+            work_unit=cls.unassigned_unit,
+            code="CTX-103-L1",
+            title="Unassigned Context",
+        )
+        cls.find_spot_c1 = FindSpot.objects.create(
+            site=cls.active_site,
+            work_unit=cls.unassigned_unit,
+            context_locus=cls.context_c1,
+            spot_code="C3-FS1",
+            title="Unassigned Spot",
+            operational_note="Should not be available to this field staff.",
+            input_method=FindSpot.InputMethod.MANUAL,
+            manual_description="Unassigned spot for access-control tests",
+            sector=cls.unassigned_unit.sector,
+            trench=cls.unassigned_unit.trench,
+            layer=cls.unassigned_unit.layer,
+        )
         cls.qr_tag = QrTag.objects.create(
             site=cls.active_site,
             work_unit=cls.unit_a,
@@ -187,6 +222,13 @@ class FieldStaffApiTests(APITestCase):
             target_type=QrTag.TargetType.CONTEXT_LOCUS,
             qr_value="qr:field:a1:context:1",
             label="A1 Context QR",
+        )
+        cls.unassigned_unit_qr_tag = QrTag.objects.create(
+            site=cls.active_site,
+            work_unit=cls.unassigned_unit,
+            target_type=QrTag.TargetType.UNIT,
+            qr_value="qr:field:c3:unit-tag",
+            label="C3 Unit QR",
         )
 
         WorkUnitAssignment.objects.create(
@@ -360,6 +402,53 @@ class FieldStaffApiTests(APITestCase):
             find_spot_resolve_response.data["resolved_location"]["qr_tag_target_type"],
             QrTag.TargetType.FIND_SPOT,
         )
+
+    def test_unassigned_unit_is_rejected_for_qr_and_fragment_location(self):
+        unit_resolve_response = self.client.post(
+            reverse("current-site-qr-resolve"),
+            {"qr_value": self.unassigned_unit_qr_tag.qr_value},
+            format="json",
+        )
+        self.assertEqual(unit_resolve_response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("not assigned", str(unit_resolve_response.data["qr_value"]))
+
+        create_response = self.client.post(
+            reverse("current-site-my-fragments"),
+            {
+                "work_unit_id": self.unassigned_unit.id,
+                "context_locus_id": self.context_c1.id,
+                "find_spot_id": self.find_spot_c1.id,
+                "capture_source": CeramicFragment.CaptureSource.MANUAL,
+                "label": "Unassigned unit fragment",
+                "fragment_part": CeramicFragment.Part.BASE,
+                "field_note": "This field staff should not record here.",
+                "workflow_action": "SAVE_DRAFT",
+                "photo_labels": ["Fragment"],
+                "photos": [
+                    SimpleUploadedFile(
+                        "unassigned.jpg",
+                        b"fake-image-content",
+                        content_type="image/jpeg",
+                    )
+                ],
+            },
+            format="multipart",
+        )
+        self.assertEqual(create_response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("not assigned", str(create_response.data["work_unit_id"]))
+
+        location_response = self.client.patch(
+            reverse("current-site-fragment-location", args=[self.draft_fragment.id]),
+            {
+                "work_unit_id": self.unassigned_unit.id,
+                "context_locus_id": self.context_c1.id,
+                "find_spot_id": self.find_spot_c1.id,
+                "capture_source": CeramicFragment.CaptureSource.MANUAL,
+            },
+            format="json",
+        )
+        self.assertEqual(location_response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("not assigned", str(location_response.data["work_unit_id"]))
 
     def test_fragment_create_edit_photo_and_workflow_flow(self):
         create_response = self.client.post(
@@ -551,10 +640,46 @@ class FieldStaffApiTests(APITestCase):
 
         self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
 
+    @patch("apps.api.field_staff_views.queue_edge_contact_matching_for_fragment")
+    def test_photo_upload_queues_edge_contact_matching(self, queue_matching):
+        response = self.client.post(
+            reverse("current-site-fragment-photos", args=[self.draft_fragment.id]),
+            {
+                "caption": "Edge detail",
+                "file_path": SimpleUploadedFile(
+                    "edge.jpg",
+                    b"fake-edge-image",
+                    content_type="image/jpeg",
+                ),
+            },
+            format="multipart",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        queue_matching.assert_called_once()
+        self.assertEqual(queue_matching.call_args.args[0].id, self.draft_fragment.id)
+
+    @patch("apps.api.field_staff_views.queue_edge_contact_matching_for_fragment")
+    def test_submit_for_review_queues_edge_contact_matching(self, queue_matching):
+        response = self.client.post(
+            reverse("current-site-fragment-submit-for-review", args=[self.draft_fragment.id]),
+            {},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        queue_matching.assert_called_once()
+        self.assertEqual(queue_matching.call_args.args[0].id, self.draft_fragment.id)
+
 
 class RichSeedCommandTests(APITestCase):
     def test_seed_rich_demo_data_creates_expected_counts(self):
-        call_command("seed_rich_demo_data", reset=True, stdout=StringIO())
+        call_command(
+            "seed_rich_demo_data",
+            reset=True,
+            confirm_destructive_reset=True,
+            stdout=StringIO(),
+        )
 
         self.assertEqual(User.objects.filter(is_superuser=False).count(), 16)
         self.assertEqual(
@@ -577,24 +702,64 @@ class RichSeedCommandTests(APITestCase):
             .count(),
             12,
         )
-        self.assertEqual(ExcavationSite.objects.count(), 4)
+        self.assertEqual(ExcavationSite.objects.count(), 3)
         self.assertEqual(
             ExcavationSite.objects.filter(status=ExcavationSite.Status.ACTIVE).count(),
-            2,
+            3,
         )
         self.assertEqual(
             ExcavationSite.objects.filter(status=ExcavationSite.Status.PENDING_APPROVAL).count(),
-            1,
+            0,
         )
         self.assertEqual(
             ExcavationSite.objects.filter(status=ExcavationSite.Status.EXPIRED).count(),
-            1,
+            0,
         )
-        self.assertEqual(WorkUnit.objects.count(), 20)
+        self.assertFalse(
+            CeramicFragment.objects.filter(fragment_code__startswith="AI-DEMO-FR-").exists()
+        )
+        self.assertFalse(
+            CeramicFragment.objects.filter(fragment_code__startswith="SAGALASSOS-FR-").exists()
+        )
+        self.assertGreaterEqual(WorkUnit.objects.count(), 18)
+        self.assertEqual(
+            WorkUnit.objects.filter(status=WorkUnit.Status.ACTIVE).count(),
+            15,
+        )
+        for site in ExcavationSite.objects.all():
+            self.assertEqual(
+                WorkUnit.objects.filter(
+                    site=site,
+                    status=WorkUnit.Status.ACTIVE,
+                ).count(),
+                5,
+            )
+            self.assertGreaterEqual(
+                WorkUnit.objects.filter(site=site)
+                .exclude(status=WorkUnit.Status.ACTIVE)
+                .count(),
+                1,
+            )
         self.assertEqual(SiteInvitation.objects.count(), 8)
-        self.assertGreaterEqual(ContextLocus.objects.count(), 32)
+        self.assertGreaterEqual(ContextLocus.objects.count(), 30)
         self.assertGreaterEqual(QrTag.objects.count(), 24)
-        self.assertGreaterEqual(FindSpot.objects.count(), 40)
-        self.assertGreaterEqual(CeramicFragment.objects.count(), 72)
-        self.assertGreaterEqual(FragmentImage.objects.count(), 120)
+        unit_qr_values = list(WorkUnit.objects.values_list("qr_value", flat=True))
+        self.assertEqual(len(unit_qr_values), len(set(unit_qr_values)))
+        for qr_value in unit_qr_values:
+            self.assertRegex(qr_value, r"^qr:[a-z]+:[a-z0-9]+:[a-z]{12}$")
+        qr_tag_values = list(QrTag.objects.values_list("qr_value", flat=True))
+        self.assertEqual(len(qr_tag_values), len(set(qr_tag_values)))
+        for unit in WorkUnit.objects.all():
+            self.assertTrue(
+                QrTag.objects.filter(
+                    site=unit.site,
+                    target_type=QrTag.TargetType.UNIT,
+                    work_unit=unit,
+                    qr_value=unit.qr_value,
+                    is_active=True,
+                ).exists()
+            )
+        self.assertGreaterEqual(FindSpot.objects.count(), 30)
+        self.assertGreaterEqual(CeramicFragment.objects.count(), 60)
+        self.assertGreaterEqual(FragmentImage.objects.count(), 90)
         self.assertGreaterEqual(FragmentActivity.objects.count(), 72)

@@ -14,6 +14,7 @@ from apps.accounts.services import require_active_field_staff_membership
 from apps.ceramics.models import CeramicFragment, FragmentActivity, FragmentImage
 from apps.fieldwork.models import ContextLocus, FindSpot, QrTag, WorkUnit, WorkUnitAssignment
 from apps.fieldwork.services import get_effective_site_status
+from apps.matching.services import queue_edge_contact_matching_for_fragment
 
 from .field_staff_serializers import (
     CurrentSiteFragmentCreateSerializer,
@@ -23,6 +24,7 @@ from .field_staff_serializers import (
     FieldFragmentPhotoCreateSerializer,
     FieldFragmentPhotoReorderSerializer,
     LocationResolveSerializer,
+    validate_assigned_work_unit,
 )
 from .supervisor_views import (
     _absolute_file_url,
@@ -598,6 +600,8 @@ class CurrentSiteQrResolveView(APIView):
         ):
             raise ValidationError({"qr_value": "QR tag is missing its linked find spot."})
 
+        validate_assigned_work_unit(membership, work_unit, field_name="qr_value")
+
         return Response(
             {
                 "resolved_location": _location_summary(
@@ -753,6 +757,7 @@ class CurrentSiteMyFragmentsView(APIView):
                     FragmentActivity.Action.SUBMITTED_FOR_REVIEW,
                     f"{fragment.fragment_code} submitted for review.",
                 )
+                queue_edge_contact_matching_for_fragment(fragment)
 
         fragment = _mine_queryset(membership).get(pk=fragment.pk)
         return Response(_serialize_fragment_detail(request, fragment), status=201)
@@ -889,6 +894,7 @@ class CurrentSiteFragmentPhotosView(APIView):
             FragmentActivity.Action.PHOTO_ADDED,
             f"Photo added to {fragment.fragment_code}.",
         )
+        queue_edge_contact_matching_for_fragment(fragment)
         fragment = _mine_queryset(membership).get(pk=fragment.pk)
         return Response(
             {
@@ -999,6 +1005,7 @@ class CurrentSiteFragmentSubmitForReviewView(APIView):
             FragmentActivity.Action.SUBMITTED_FOR_REVIEW,
             f"{fragment.fragment_code} submitted for review.",
         )
+        queue_edge_contact_matching_for_fragment(fragment)
         fragment = _mine_queryset(membership).get(pk=fragment.pk)
         return Response(_serialize_fragment_detail(request, fragment))
 

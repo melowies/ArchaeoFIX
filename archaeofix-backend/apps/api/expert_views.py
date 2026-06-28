@@ -42,6 +42,15 @@ QUEUE_FRAGMENT_STATUSES = (
 
 ACTIVE_QUEUE_STATES = ("pending", "in_review", "needs_attention")
 
+ARCHIVE_CANDIDATE_STATUSES = (
+    CeramicFragment.Status.FINALIZED,
+    CeramicFragment.Status.MATCHED,
+    CeramicFragment.Status.ARCHIVED,
+)
+
+RETIRED_DEMO_FRAGMENT_PREFIXES = ("AI-DEMO-FR-", "SAGALASSOS-FR-")
+PLACEHOLDER_DEMO_IMAGE_PREFIXES = ("demo/fragments/",)
+
 
 def _expert_membership_or_403(user):
     return require_active_expert_membership(user)
@@ -98,12 +107,28 @@ def _fragment_queryset():
     ).prefetch_related(photo_prefetch, candidate_prefetch, broken_edge_prefetch)
 
 
+def _exclude_retired_demo_fragments(queryset):
+    for prefix in RETIRED_DEMO_FRAGMENT_PREFIXES:
+        queryset = queryset.exclude(fragment_code__startswith=prefix)
+    for prefix in PLACEHOLDER_DEMO_IMAGE_PREFIXES:
+        queryset = queryset.exclude(images__file_path__startswith=prefix)
+    return queryset.distinct()
+
+
 def _queue_queryset_for_site(site):
-    return _fragment_queryset().filter(site=site, status__in=QUEUE_FRAGMENT_STATUSES)
+    return _exclude_retired_demo_fragments(
+        _fragment_queryset().filter(site=site, status__in=QUEUE_FRAGMENT_STATUSES)
+    )
 
 
 def _archive_queryset():
-    return _fragment_queryset().exclude(status=CeramicFragment.Status.DRAFT)
+    return _exclude_retired_demo_fragments(
+        _fragment_queryset().filter(status__in=ARCHIVE_CANDIDATE_STATUSES)
+    )
+
+
+def _photo_backed_archive_queryset():
+    return _archive_queryset().filter(images__isnull=False).distinct()
 
 
 def _first_photo(fragment):
@@ -783,6 +808,18 @@ def _candidate_match_id(candidate):
 def _candidate_pipeline_metrics(candidate):
     payload = candidate.pipeline_payload or {}
     score_components = payload.get("score_components")
+    transform = payload.get("transform")
+    if not isinstance(transform, dict):
+        transform = {
+            "rotation_degrees": payload.get("rotation_angle_degrees"),
+            "offset_px": payload.get("translation_offset_px") or {},
+        }
+    matched_edge_ids = payload.get("matched_edge_ids")
+    if not isinstance(matched_edge_ids, dict):
+        matched_edge_ids = {
+            "source": payload.get("edge_candidate_a_id", ""),
+            "candidate": payload.get("edge_candidate_b_id", ""),
+        }
     return {
         "match_id": _candidate_match_id(candidate),
         "status": candidate.pipeline_status,
@@ -792,10 +829,21 @@ def _candidate_pipeline_metrics(candidate):
         "edge_candidate_a_id": payload.get("edge_candidate_a_id", ""),
         "edge_candidate_b_id": payload.get("edge_candidate_b_id", ""),
         "contact_length_ratio": payload.get("contact_length_ratio"),
+        "contact_ratio": payload.get("contact_length_ratio"),
         "joined_edge_length_px": payload.get("joined_edge_length_px"),
         "edge_gap_mean_px": payload.get("edge_gap_mean_px"),
+        "edge_gap_p90_px": payload.get("edge_gap_p90_px"),
         "edge_gap_max_px": payload.get("edge_gap_max_px"),
+        "edge_gap_std_px": payload.get("edge_gap_std_px"),
+        "gap_statistics_px": payload.get("gap_statistics_px") or {},
+        "mask_overlap_ratio": payload.get("mask_overlap_ratio"),
         "mask_overlap_penalty": payload.get("mask_overlap_penalty"),
+        "transform": transform,
+        "rotation_angle_degrees": payload.get("rotation_angle_degrees"),
+        "translation_offset_px": payload.get("translation_offset_px") or {},
+        "matched_edge_ids": matched_edge_ids,
+        "join_samples": payload.get("join_samples") or [],
+        "preview_images": payload.get("preview_images") or {},
         "score_components": score_components if isinstance(score_components, dict) else {},
     }
 
@@ -1161,13 +1209,7 @@ class ExpertDashboardView(APIView):
         active_queue_items = [
             item for item in queue_items if item.get("queue_state") in ACTIVE_QUEUE_STATES
         ]
-        active_queue_items.sort(
-            key=lambda item: (
-                {"high": 0, "medium": 1, "low": 2}[item["review_priority"]],
-                -(item["updated_at"] or item["created_at"]).timestamp(),
-                -item["id"],
-            )
-        )
+        active_queue_items.sort(key=_queue_record_sort_key)
 
         lead_case = active_queue_items[0] if active_queue_items else None
         site_reviews = ExpertReview.objects.filter(candidate__source_fragment__site=site)
@@ -1224,6 +1266,17 @@ def _queue_record_search_text(record):
     return " ".join(str(value) for value in values if value).lower()
 
 
+def _queue_record_sort_key(record):
+    timestamp = record.get("updated_at") or record.get("created_at")
+    timestamp_value = timestamp.timestamp() if timestamp is not None else 0
+    return (
+        -int(record.get("ai_suggestion_count") or 0),
+        {"high": 0, "medium": 1, "low": 2}.get(record.get("review_priority"), 3),
+        -timestamp_value,
+        -int(record.get("id") or 0),
+    )
+
+
 class ExpertQueueView(APIView):
     permission_classes = [IsAuthenticated]
 
@@ -1267,6 +1320,8 @@ class ExpertQueueView(APIView):
             ]
         if data.get("ai_only"):
             records = [record for record in records if record.get("has_ai_suggestions")]
+
+        records.sort(key=_queue_record_sort_key)
 
         return Response(
             {
@@ -1444,7 +1499,7 @@ class ExpertMatchExplorerView(APIView):
         ai_candidates.sort(key=lambda item: item["confidence_score"], reverse=True)
 
         manual_queryset = (
-            _archive_queryset()
+            _photo_backed_archive_queryset()
             .filter(site=fragment.site)
             .exclude(pk=fragment.pk)
         )
@@ -1515,7 +1570,7 @@ class ExpertMatchExplorerView(APIView):
             )
 
         archive_fragments = list(
-            _archive_queryset()
+            _photo_backed_archive_queryset()
             .filter(site=fragment.site)
             .exclude(pk=fragment.pk)
         )

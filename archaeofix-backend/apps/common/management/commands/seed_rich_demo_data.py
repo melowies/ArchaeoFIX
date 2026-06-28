@@ -1,3 +1,4 @@
+import hashlib
 from datetime import date, datetime, timedelta
 
 from django.core.management.base import BaseCommand, CommandError
@@ -48,130 +49,130 @@ class Command(BaseCommand):
         {
             "key": "selin",
             "role_name": Role.Name.SUPERVISOR,
-            "email": "selin.metin@archaeofix.org",
-            "full_name": "Selin Metin",
+            "email": "supervisor.1@archaeofix.org",
+            "full_name": "Supervisor 1",
             "password": "ArchaeoFix-Supervisor1",
             "active_site_key": "gordion",
-            "legacy_emails": ("selin.arman@archaeofix.org",),
-            "legacy_full_names": ("Selin Arman",),
+            "legacy_emails": ("supervisor.legacy.1@archaeofix.org",),
+            "legacy_full_names": ("Supervisor Legacy 1",),
         },
         {
             "key": "emre",
             "role_name": Role.Name.SUPERVISOR,
-            "email": "emre.korkmaz@archaeofix.org",
-            "full_name": "Emre Korkmaz",
+            "email": "supervisor.2@archaeofix.org",
+            "full_name": "Supervisor 2",
             "password": "ArchaeoFix-Supervisor1",
             "active_site_key": "catalhoyuk",
         },
         {
             "key": "zeynep",
             "role_name": Role.Name.SUPERVISOR,
-            "email": "zeynep.sahin@archaeofix.org",
-            "full_name": "Zeynep Sahin",
+            "email": "supervisor.3@archaeofix.org",
+            "full_name": "Supervisor 3",
             "password": "ArchaeoFix-Supervisor1",
             "active_site_key": "hattusa",
         },
         {
             "key": "ayse",
             "role_name": Role.Name.FIELD_STAFF,
-            "email": "ayse.kaya@archaeofix.org",
-            "full_name": "Ayse Kaya",
+            "email": "field.staff.1@archaeofix.org",
+            "full_name": "Field Staff 1",
             "password": "ArchaeoFix-Field1",
             "active_site_key": "gordion",
         },
         {
             "key": "mehmet",
             "role_name": Role.Name.FIELD_STAFF,
-            "email": "mehmet.demir@archaeofix.org",
-            "full_name": "Mehmet Demir",
+            "email": "field.staff.2@archaeofix.org",
+            "full_name": "Field Staff 2",
             "password": "ArchaeoFix-Field1",
             "active_site_key": "gordion",
         },
         {
             "key": "elif",
             "role_name": Role.Name.FIELD_STAFF,
-            "email": "elif.yalcin@archaeofix.org",
-            "full_name": "Elif Yalcin",
+            "email": "field.staff.3@archaeofix.org",
+            "full_name": "Field Staff 3",
             "password": "ArchaeoFix-Field1",
             "active_site_key": "catalhoyuk",
         },
         {
             "key": "can",
             "role_name": Role.Name.FIELD_STAFF,
-            "email": "can.ozdemir@archaeofix.org",
-            "full_name": "Can Ozdemir",
+            "email": "field.staff.4@archaeofix.org",
+            "full_name": "Field Staff 4",
             "password": "ArchaeoFix-Field1",
             "active_site_key": "gordion",
         },
         {
             "key": "deniz",
             "role_name": Role.Name.FIELD_STAFF,
-            "email": "deniz.arslan@archaeofix.org",
-            "full_name": "Deniz Arslan",
+            "email": "field.staff.5@archaeofix.org",
+            "full_name": "Field Staff 5",
             "password": "ArchaeoFix-Field1",
             "active_site_key": "catalhoyuk",
         },
         {
             "key": "burcu",
             "role_name": Role.Name.FIELD_STAFF,
-            "email": "burcu.aktas@archaeofix.org",
-            "full_name": "Burcu Aktas",
+            "email": "field.staff.6@archaeofix.org",
+            "full_name": "Field Staff 6",
             "password": "ArchaeoFix-Field1",
             "active_site_key": "hattusa",
         },
         {
             "key": "onur",
             "role_name": Role.Name.FIELD_STAFF,
-            "email": "onur.celik@archaeofix.org",
-            "full_name": "Onur Celik",
+            "email": "field.staff.7@archaeofix.org",
+            "full_name": "Field Staff 7",
             "password": "ArchaeoFix-Field1",
-            "active_site_key": "sagalassos",
+            "active_site_key": "hattusa",
         },
         {
             "key": "melis",
             "role_name": Role.Name.FIELD_STAFF,
-            "email": "melis.yildiz@archaeofix.org",
-            "full_name": "Melis Yildiz",
+            "email": "field.staff.8@archaeofix.org",
+            "full_name": "Field Staff 8",
             "password": "ArchaeoFix-Field1",
             "active_site_key": "catalhoyuk",
         },
         {
             "key": "kerem",
             "role_name": Role.Name.EXPERT_ARCHAEOLOGIST,
-            "email": "kerem.aydin@archaeofix.org",
-            "full_name": "Dr. Kerem Aydin",
+            "email": "expert.1@archaeofix.org",
+            "full_name": "Expert 1",
             "password": "ArchaeoFix-Expert1",
             "active_site_key": "gordion",
         },
         {
             "key": "nazli",
             "role_name": Role.Name.EXPERT_ARCHAEOLOGIST,
-            "email": "nazli.tuncer@archaeofix.org",
-            "full_name": "Dr. Nazli Tuncer",
+            "email": "expert.2@archaeofix.org",
+            "full_name": "Expert 2",
             "password": "ArchaeoFix-Expert1",
             "active_site_key": "catalhoyuk",
         },
         {
             "key": "murat",
             "role_name": Role.Name.EXPERT_ARCHAEOLOGIST,
-            "email": "murat.ergin@archaeofix.org",
-            "full_name": "Dr. Murat Ergin",
+            "email": "expert.3@archaeofix.org",
+            "full_name": "Expert 3",
             "password": "ArchaeoFix-Expert1",
             "active_site_key": "gordion",
         },
         {
             "key": "selda",
             "role_name": Role.Name.EXPERT_ARCHAEOLOGIST,
-            "email": "selda.karaca@archaeofix.org",
-            "full_name": "Dr. Selda Karaca",
+            "email": "expert.4@archaeofix.org",
+            "full_name": "Expert 4",
             "password": "ArchaeoFix-Expert1",
-            "active_site_key": "sagalassos",
+            "active_site_key": "hattusa",
         },
         {
             "key": "derya",
             "role_name": Role.Name.SUPERVISOR,
-            "email": "derya.akin@archaeofix.org",
-            "full_name": "Derya Akin",
+            "email": "mixed.role.1@archaeofix.org",
+            "full_name": "Mixed Role 1",
             "password": "ArchaeoFix-Mixed1",
             "active_site_key": "gordion",
         },
@@ -210,29 +211,15 @@ class Command(BaseCommand):
             "key": "hattusa",
             "site_code": "HATTUSA-2026-SURVEY",
             "name": "Hattusa Upper City Survey",
-            "description": "Pending approval site used to validate read-only and upcoming season workflows.",
-            "status": ExcavationSite.Status.PENDING_APPROVAL,
+            "description": "Third active demo site used for AI review coverage and site switching.",
+            "status": ExcavationSite.Status.ACTIVE,
             "permit_number": "PRM-HTT-2026-031",
             "permit_file": "mock-permits/hattusa-2026-survey.pdf",
             "permit_start_date": date(2026, 4, 10),
             "permit_end_date": date(2026, 11, 30),
             "created_by_key": "zeynep",
-            "approved_by_key": None,
-            "approved_at": None,
-        },
-        {
-            "key": "sagalassos",
-            "site_code": "SAGALASSOS-2025-TERRACE",
-            "name": "Sagalassos Terrace Sounding",
-            "description": "Expired permit site used to validate read-only and renewal-focused supervisor behavior.",
-            "status": ExcavationSite.Status.EXPIRED,
-            "permit_number": "PRM-SGL-2025-008",
-            "permit_file": "mock-permits/sagalassos-2025-terrace.pdf",
-            "permit_start_date": date(2025, 4, 1),
-            "permit_end_date": date(2025, 9, 30),
-            "created_by_key": "emre",
-            "approved_by_key": "emre",
-            "approved_at": demo_dt(2025, 3, 28, 11, 0),
+            "approved_by_key": "zeynep",
+            "approved_at": demo_dt(2026, 4, 12, 10, 15),
         },
     )
 
@@ -243,9 +230,9 @@ class Command(BaseCommand):
         {"key": "catalhoyuk_review", "site_key": "catalhoyuk", "name": "Catalhoyuk Specialist Review"},
         {"key": "hattusa_field", "site_key": "hattusa", "name": "Survey Planning Team"},
         {"key": "hattusa_review", "site_key": "hattusa", "name": "Permit Preparation Team"},
-        {"key": "sagalassos_field", "site_key": "sagalassos", "name": "Terrace Documentation Team"},
-        {"key": "sagalassos_review", "site_key": "sagalassos", "name": "Archive Comparison Team"},
     )
+
+    QR_SUFFIX_ALPHABET = "abcdefghijklmnopqrstuvwxyz"
 
     MEMBERSHIP_DEFINITIONS = (
         ("selin", "gordion", Role.Name.SUPERVISOR, None, "North Mound Lead"),
@@ -268,22 +255,21 @@ class Command(BaseCommand):
         ("kerem", "catalhoyuk", Role.Name.EXPERT_ARCHAEOLOGIST, "emre", "Specialist review"),
         ("nazli", "catalhoyuk", Role.Name.EXPERT_ARCHAEOLOGIST, "emre", "Comparative study"),
         ("zeynep", "hattusa", Role.Name.SUPERVISOR, None, "Approval workflow lead"),
-        ("selin", "hattusa", Role.Name.SUPERVISOR, "zeynep", "Permit follow-up"),
+        ("selin", "hattusa", Role.Name.FIELD_STAFF, "zeynep", "Permit field follow-up"),
+        ("emre", "hattusa", Role.Name.SUPERVISOR, "zeynep", "Upper City operations support"),
         ("elif", "hattusa", Role.Name.FIELD_STAFF, "zeynep", "Survey draft records"),
         ("burcu", "hattusa", Role.Name.FIELD_STAFF, "zeynep", "Planning support"),
+        ("can", "hattusa", Role.Name.FIELD_STAFF, "zeynep", "Archive verification"),
+        ("onur", "hattusa", Role.Name.FIELD_STAFF, "zeynep", "Historical record audit"),
         ("nazli", "hattusa", Role.Name.EXPERT_ARCHAEOLOGIST, "zeynep", "Survey interpretation"),
-        ("emre", "sagalassos", Role.Name.SUPERVISOR, None, "Terrace closeout lead"),
-        ("can", "sagalassos", Role.Name.FIELD_STAFF, "emre", "Archive verification"),
-        ("onur", "sagalassos", Role.Name.FIELD_STAFF, "emre", "Historical record audit"),
-        ("murat", "sagalassos", Role.Name.EXPERT_ARCHAEOLOGIST, "emre", "Expired permit review"),
-        ("selda", "sagalassos", Role.Name.EXPERT_ARCHAEOLOGIST, "emre", "Reference comparison"),
+        ("murat", "hattusa", Role.Name.EXPERT_ARCHAEOLOGIST, "zeynep", "Survey ceramic review"),
+        ("selda", "hattusa", Role.Name.EXPERT_ARCHAEOLOGIST, "zeynep", "Reference comparison"),
     )
 
     # Extra memberships used by the mobile site-switch flow. The default active
     # membership still matches USER_DEFINITIONS, but every demo account can move
     # to another site where its effective role changes.
     ROLE_TRANSITION_MEMBERSHIP_DEFINITIONS = (
-        ("selin", "sagalassos", Role.Name.FIELD_STAFF, "emre", "Legacy archive recording"),
         ("emre", "gordion", Role.Name.EXPERT_ARCHAEOLOGIST, "selin", "External ceramic review"),
         ("zeynep", "catalhoyuk", Role.Name.EXPERT_ARCHAEOLOGIST, "emre", "Permit-era diagnostics"),
         ("derya", "hattusa", Role.Name.EXPERT_ARCHAEOLOGIST, "zeynep", "Mixed-role transition reviewer"),
@@ -293,30 +279,29 @@ class Command(BaseCommand):
         ("can", "catalhoyuk", Role.Name.SUPERVISOR, "emre", "Temporary unit supervisor"),
         ("deniz", "gordion", Role.Name.EXPERT_ARCHAEOLOGIST, "selin", "Cross-site specialist check"),
         ("burcu", "catalhoyuk", Role.Name.EXPERT_ARCHAEOLOGIST, "emre", "Survey specialist exchange"),
-        ("onur", "hattusa", Role.Name.SUPERVISOR, "zeynep", "Planning supervisor rotation"),
+        ("onur", "gordion", Role.Name.SUPERVISOR, "selin", "Planning supervisor rotation"),
         ("melis", "hattusa", Role.Name.EXPERT_ARCHAEOLOGIST, "zeynep", "Image-review specialist rotation"),
-        ("kerem", "sagalassos", Role.Name.FIELD_STAFF, "emre", "Expert-to-field archive audit"),
+        ("kerem", "hattusa", Role.Name.FIELD_STAFF, "zeynep", "Expert-to-field survey audit"),
         ("nazli", "gordion", Role.Name.FIELD_STAFF, "selin", "Expert-to-field recording pass"),
         ("murat", "catalhoyuk", Role.Name.FIELD_STAFF, "emre", "Expert-to-field context audit"),
         ("selda", "catalhoyuk", Role.Name.FIELD_STAFF, "emre", "Expert-to-field comparison pass"),
     )
 
     INVITATION_DEFINITIONS = (
-        {"email": "ayse.kaya@archaeofix.org", "site_key": "gordion", "role": Role.Name.FIELD_STAFF, "status": SiteInvitation.Status.ACCEPTED, "team_key": "gordion_field", "invited_by_key": "selin", "accepted_by_key": "ayse"},
-        {"email": "kerem.aydin@archaeofix.org", "site_key": "gordion", "role": Role.Name.EXPERT_ARCHAEOLOGIST, "status": SiteInvitation.Status.ACCEPTED, "team_key": "gordion_review", "invited_by_key": "selin", "accepted_by_key": "kerem"},
-        {"email": "nazli.tuncer@archaeofix.org", "site_key": "catalhoyuk", "role": Role.Name.EXPERT_ARCHAEOLOGIST, "status": SiteInvitation.Status.ACCEPTED, "team_key": "catalhoyuk_review", "invited_by_key": "emre", "accepted_by_key": "nazli"},
-        {"email": "new.field.one@archaeofix.org", "site_key": "gordion", "role": Role.Name.FIELD_STAFF, "status": SiteInvitation.Status.PENDING, "team_key": "gordion_field", "invited_by_key": "selin", "accepted_by_key": None},
-        {"email": "new.field.two@archaeofix.org", "site_key": "catalhoyuk", "role": Role.Name.FIELD_STAFF, "status": SiteInvitation.Status.PENDING, "team_key": "catalhoyuk_field", "invited_by_key": "emre", "accepted_by_key": None},
-        {"email": "new.expert.one@archaeofix.org", "site_key": "catalhoyuk", "role": Role.Name.EXPERT_ARCHAEOLOGIST, "status": SiteInvitation.Status.PENDING, "team_key": "catalhoyuk_review", "invited_by_key": "emre", "accepted_by_key": None},
+        {"email": "field.staff.1@archaeofix.org", "site_key": "gordion", "role": Role.Name.FIELD_STAFF, "status": SiteInvitation.Status.ACCEPTED, "team_key": "gordion_field", "invited_by_key": "selin", "accepted_by_key": "ayse"},
+        {"email": "expert.1@archaeofix.org", "site_key": "gordion", "role": Role.Name.EXPERT_ARCHAEOLOGIST, "status": SiteInvitation.Status.ACCEPTED, "team_key": "gordion_review", "invited_by_key": "selin", "accepted_by_key": "kerem"},
+        {"email": "expert.2@archaeofix.org", "site_key": "catalhoyuk", "role": Role.Name.EXPERT_ARCHAEOLOGIST, "status": SiteInvitation.Status.ACCEPTED, "team_key": "catalhoyuk_review", "invited_by_key": "emre", "accepted_by_key": "nazli"},
+        {"email": "pending.field.1@archaeofix.org", "site_key": "gordion", "role": Role.Name.FIELD_STAFF, "status": SiteInvitation.Status.PENDING, "team_key": "gordion_field", "invited_by_key": "selin", "accepted_by_key": None},
+        {"email": "pending.field.2@archaeofix.org", "site_key": "catalhoyuk", "role": Role.Name.FIELD_STAFF, "status": SiteInvitation.Status.PENDING, "team_key": "catalhoyuk_field", "invited_by_key": "emre", "accepted_by_key": None},
+        {"email": "pending.expert.1@archaeofix.org", "site_key": "catalhoyuk", "role": Role.Name.EXPERT_ARCHAEOLOGIST, "status": SiteInvitation.Status.PENDING, "team_key": "catalhoyuk_review", "invited_by_key": "emre", "accepted_by_key": None},
         {"email": "expired.field@archaeofix.org", "site_key": "gordion", "role": Role.Name.FIELD_STAFF, "status": SiteInvitation.Status.EXPIRED, "team_key": "gordion_field", "invited_by_key": "selin", "accepted_by_key": None},
         {"email": "expired.expert@archaeofix.org", "site_key": "catalhoyuk", "role": Role.Name.EXPERT_ARCHAEOLOGIST, "status": SiteInvitation.Status.EXPIRED, "team_key": "catalhoyuk_review", "invited_by_key": "emre", "accepted_by_key": None},
     )
 
     SITE_UNIT_BLUEPRINTS = {
-        "gordion": [("A1", "North Mound Recording Area", WorkUnit.Status.ACTIVE, "gordion_field"), ("A2", "Stone Alignment Sweep", WorkUnit.Status.ACTIVE, "gordion_field"), ("B1", "Ceramic Concentration Review", WorkUnit.Status.IN_REVIEW, "gordion_review"), ("C1", "Archive Comparison Ledge", WorkUnit.Status.ARCHIVED, "gordion_review"), ("D2", "Western Slope Exposure", WorkUnit.Status.ACTIVE, "gordion_field")],
-        "catalhoyuk": [("E1", "East Sector Surface Grid", WorkUnit.Status.ACTIVE, "catalhoyuk_field"), ("E2", "Layer III Diagnostic Bench", WorkUnit.Status.IN_REVIEW, "catalhoyuk_review"), ("F1", "House Cluster Recording", WorkUnit.Status.ACTIVE, "catalhoyuk_field"), ("G2", "Legacy Catalog Comparison", WorkUnit.Status.ARCHIVED, "catalhoyuk_review"), ("H1", "Ash Lens Review Trench", WorkUnit.Status.IN_REVIEW, "catalhoyuk_review")],
-        "hattusa": [("S1", "Upper City Planning Block", WorkUnit.Status.IN_REVIEW, "hattusa_field"), ("S2", "Permit Boundary Walkover", WorkUnit.Status.ACTIVE, "hattusa_field"), ("T1", "Prior Survey Archive Set", WorkUnit.Status.ARCHIVED, "hattusa_review"), ("T2", "Wall Alignment Notes", WorkUnit.Status.ACTIVE, "hattusa_field"), ("U1", "Application Evidence Package", WorkUnit.Status.IN_REVIEW, "hattusa_review")],
-        "sagalassos": [("T1", "Terrace Edge Archive Row", WorkUnit.Status.ARCHIVED, "sagalassos_review"), ("T2", "North Terrace Cleanup", WorkUnit.Status.ACTIVE, "sagalassos_field"), ("U1", "Permit Closure Review", WorkUnit.Status.IN_REVIEW, "sagalassos_review"), ("V1", "Historical Catalog Shelf", WorkUnit.Status.ARCHIVED, "sagalassos_review"), ("W1", "Terrace Reference Strip", WorkUnit.Status.ACTIVE, "sagalassos_field")],
+        "gordion": [("A1", "North Mound Recording Area", WorkUnit.Status.ACTIVE, "gordion_field"), ("A2", "Stone Alignment Sweep", WorkUnit.Status.ACTIVE, "gordion_field"), ("B1", "Ceramic Concentration Review", WorkUnit.Status.ACTIVE, "gordion_review"), ("C1", "Archive Comparison Ledge", WorkUnit.Status.ACTIVE, "gordion_review"), ("D2", "Western Slope Exposure", WorkUnit.Status.ACTIVE, "gordion_field"), ("E1", "North Gate Sampling Queue", WorkUnit.Status.IN_REVIEW, "gordion_review"), ("F1", "Archive Sherd Holding Bench", WorkUnit.Status.ARCHIVED, "gordion_review")],
+        "catalhoyuk": [("E1", "East Sector Surface Grid", WorkUnit.Status.ACTIVE, "catalhoyuk_field"), ("E2", "Layer III Diagnostic Bench", WorkUnit.Status.ACTIVE, "catalhoyuk_review"), ("F1", "House Cluster Recording", WorkUnit.Status.ACTIVE, "catalhoyuk_field"), ("G2", "Legacy Catalog Comparison", WorkUnit.Status.ACTIVE, "catalhoyuk_review"), ("H1", "Ash Lens Review Trench", WorkUnit.Status.ACTIVE, "catalhoyuk_review"), ("I1", "Oven Fill Specialist Queue", WorkUnit.Status.IN_REVIEW, "catalhoyuk_review"), ("J1", "Legacy Photo Sorting Shelf", WorkUnit.Status.ARCHIVED, "catalhoyuk_review")],
+        "hattusa": [("S1", "Upper City Planning Block", WorkUnit.Status.ACTIVE, "hattusa_field"), ("S2", "Permit Boundary Walkover", WorkUnit.Status.ACTIVE, "hattusa_field"), ("T1", "Prior Survey Archive Set", WorkUnit.Status.ACTIVE, "hattusa_review"), ("T2", "Wall Alignment Notes", WorkUnit.Status.ACTIVE, "hattusa_field"), ("U1", "Application Evidence Package", WorkUnit.Status.ACTIVE, "hattusa_review"), ("V1", "Gate Terrace Review Queue", WorkUnit.Status.IN_REVIEW, "hattusa_review"), ("W1", "Archive Wall Segment Shelf", WorkUnit.Status.ARCHIVED, "hattusa_review")],
     }
 
     ASSIGNMENT_BLUEPRINTS = {
@@ -329,20 +314,25 @@ class Command(BaseCommand):
         ("catalhoyuk", "F1"): {"supervisors": ["emre"], "field": ["elif", "melis", "selda"], "experts": ["kerem"]},
         ("catalhoyuk", "H1"): {"supervisors": ["emre"], "field": ["deniz", "melis"], "experts": ["nazli"]},
         ("hattusa", "S1"): {"supervisors": ["zeynep", "mehmet"], "field": ["elif"], "experts": ["nazli", "ayse"]},
-        ("hattusa", "S2"): {"supervisors": ["selin"], "field": ["burcu"], "experts": ["nazli"]},
-        ("hattusa", "T2"): {"supervisors": ["zeynep", "onur"], "field": ["burcu", "elif"], "experts": ["nazli", "melis"]},
-        ("hattusa", "U1"): {"supervisors": ["selin"], "field": ["burcu"], "experts": ["nazli", "derya"]},
-        ("sagalassos", "T2"): {"supervisors": ["emre"], "field": ["can", "kerem"], "experts": ["murat"]},
-        ("sagalassos", "U1"): {"supervisors": ["emre"], "field": ["onur"], "experts": ["selda"]},
-        ("sagalassos", "W1"): {"supervisors": ["emre"], "field": ["onur", "can"], "experts": ["selda"]},
+        ("hattusa", "S2"): {"supervisors": ["zeynep", "emre"], "field": ["burcu", "selin"], "experts": ["nazli", "selda"]},
+        ("hattusa", "T2"): {"supervisors": ["zeynep"], "field": ["burcu", "elif", "onur"], "experts": ["nazli", "melis"]},
+        ("hattusa", "U1"): {"supervisors": ["emre"], "field": ["can", "onur"], "experts": ["nazli", "derya", "murat"]},
     }
 
     SITE_CREATOR_ROTATIONS = {
         "gordion": ["ayse", "can", "mehmet", "ayse", "can", "melis"],
         "catalhoyuk": ["elif", "elif", "deniz", "melis", "ayse"],
-        "hattusa": ["elif", "burcu", "burcu", "elif"],
-        "sagalassos": ["can", "onur", "can", "onur"],
+        "hattusa": ["elif", "burcu", "can", "onur", "selin"],
     }
+
+    LEGACY_SITE_RETIREMENTS = {
+        "AI-DEMO-GORDION": "gordion",
+        "AI-DEMO-CATALHOYUK": "catalhoyuk",
+        "AI-DEMO-HATTUSA": "hattusa",
+        "SAGALASSOS-2025-TERRACE": "hattusa",
+    }
+
+    RETIRED_FRAGMENT_CODE_PREFIXES = ("AI-DEMO-FR-", "SAGALASSOS-FR-")
 
     REQUIRED_MIGRATIONS = (
         ("accounts", "0005_sitemembership_assignment_label_and_more"),
@@ -397,9 +387,21 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument("--reset", action="store_true", help="Delete existing domain data before seeding.")
+        parser.add_argument(
+            "--confirm-destructive-reset",
+            action="store_true",
+            help="Required with --reset because it deletes fragments, photos, reviews, sites, and users.",
+        )
 
     def handle(self, *args, **options):
         self._ensure_schema_ready()
+        if options["reset"] and not options["confirm_destructive_reset"]:
+            raise CommandError(
+                "--reset deletes fragments, photo records, review decisions, "
+                "site data, memberships, and non-superuser demo accounts. "
+                "Rerun with --confirm-destructive-reset only if you have a backup "
+                "or intentionally want to wipe these records."
+            )
         with transaction.atomic():
             if options["reset"]:
                 self._reset_domain_data()
@@ -411,12 +413,15 @@ class Command(BaseCommand):
             self._set_active_memberships(users, memberships)
             self._seed_invitations(users, sites, teams, roles)
             units = self._seed_units(sites, teams)
+            self._archive_unseeded_demo_units(sites, units)
             contexts = self._seed_context_loci(sites, units)
             find_spots = self._seed_find_spots(sites, units, contexts)
             self._seed_qr_tags(sites, units, contexts, find_spots)
             self._seed_assignments(units, memberships)
             self._seed_fragments(users, sites, units, contexts, find_spots)
             self._seed_renewal_requests(users, sites)
+            self._retire_removed_demo_sites(sites, find_spots)
+            self._delete_retired_demo_fragments()
         self._print_summary(sites, units, contexts, find_spots)
 
     def _ensure_schema_ready(self):
@@ -643,13 +648,22 @@ class Command(BaseCommand):
 
     def _seed_units(self, sites, teams):
         units = {}
-        sector_map = {"gordion": "North Mound", "catalhoyuk": "East Area", "hattusa": "Upper City", "sagalassos": "Terrace Edge"}
+        generated_qr_values = set()
+        sector_map = {"gordion": "North Mound", "catalhoyuk": "East Area", "hattusa": "Upper City"}
         unit_index = 1
         for site_key, blueprints in self.SITE_UNIT_BLUEPRINTS.items():
             for slot, title, status_value, team_key in blueprints:
                 code_prefix = sites[site_key].site_code.split("-", 1)[0]
                 unit_code = f"{code_prefix}-{slot}-CTX{100 + unit_index}"
-                qr_value = f"qr:{site_key}:{slot.lower()}:{unit_index}"
+                qr_value = (
+                    f"qr:{site_key}:{slot.lower()}:"
+                    f"{self._randomish_qr_suffix(site_key, slot, unit_index, 'unit')}"
+                )
+                self._remember_unique_qr_value(
+                    generated_qr_values,
+                    qr_value,
+                    f"{site_key} {slot} unit",
+                )
                 work_unit = self._upsert_work_unit(
                     site=sites[site_key],
                     team=teams[team_key],
@@ -666,6 +680,51 @@ class Command(BaseCommand):
                 units[(site_key, slot)] = work_unit
                 unit_index += 1
         return units
+
+    def _remember_unique_qr_value(self, seen_values, qr_value, source):
+        if qr_value in seen_values:
+            raise CommandError(f"Duplicate QR value generated for {source}: {qr_value}")
+        seen_values.add(qr_value)
+
+    def _randomish_qr_suffix(self, *parts, length=12):
+        seed = ":".join(str(part).lower() for part in parts)
+        digest = hashlib.sha256(seed.encode("utf-8")).digest()
+        return "".join(
+            self.QR_SUFFIX_ALPHABET[byte % len(self.QR_SUFFIX_ALPHABET)]
+            for byte in digest[:length]
+        )
+
+    def _qr_slot_slug(self, value):
+        slug = "".join(character.lower() for character in value if character.isalnum())
+        return slug or "unit"
+
+    def _archive_unseeded_demo_units(self, sites, units):
+        current_unit_ids = {unit.id for unit in units.values()}
+        for site_key, site in sites.items():
+            legacy_units = WorkUnit.objects.filter(
+                site=site,
+                qr_value__startswith=f"qr:{site_key}:",
+            ).exclude(pk__in=current_unit_ids).order_by("unit_code", "id")
+            for legacy_index, unit in enumerate(legacy_units, start=1):
+                slot = self._qr_slot_slug(
+                    unit.trench or unit.unit_code or f"legacy{legacy_index}"
+                )
+                suffix = self._randomish_qr_suffix(
+                    site_key,
+                    slot,
+                    unit.unit_code,
+                    unit.pk,
+                    "archived-unit",
+                )
+                unit.qr_value = (
+                    f"qr:{site_key}:{slot}:"
+                    f"{suffix}"
+                )
+                unit.status = WorkUnit.Status.ARCHIVED
+                unit.is_active = False
+                unit.updated_at = timezone.now()
+                unit.full_clean()
+                unit.save(update_fields=("qr_value", "status", "is_active", "updated_at"))
 
     def _upsert_work_unit(self, **defaults):
         unit_code = defaults["unit_code"]
@@ -788,7 +847,8 @@ class Command(BaseCommand):
                     ),
                     "input_method": input_method,
                     "qr_value": (
-                        f"findspot:{site_key}:{slot.lower()}:{context_index}"
+                        f"findspot:{site_key}:{slot.lower()}:"
+                        f"{self._randomish_qr_suffix(site_key, slot, context_index, 'findspot')}"
                         if input_method == FindSpot.InputMethod.QR
                         else ""
                     ),
@@ -808,25 +868,46 @@ class Command(BaseCommand):
     def _seed_qr_tags(self, sites, units, contexts, find_spots):
         seeded_values = set()
         for (site_key, slot), unit in units.items():
-            qr_value = f"qr:{site_key}:{slot.lower()}:unit"
-            QrTag.objects.update_or_create(
-                qr_value=qr_value,
-                defaults={
-                    "site": sites[site_key],
-                    "work_unit": unit,
-                    "context_locus": None,
-                    "find_spot": None,
-                    "target_type": QrTag.TargetType.UNIT,
-                    "label": f"{unit.unit_code} Unit Tag",
-                    "description": f"Operational QR for {unit.title}.",
-                    "is_active": True,
-                },
+            qr_tag = (
+                QrTag.objects.filter(
+                    site=sites[site_key],
+                    target_type=QrTag.TargetType.UNIT,
+                    work_unit=unit,
+                )
+                .order_by("id")
+                .first()
             )
-            seeded_values.add(qr_value)
+            if qr_tag is None:
+                qr_tag = QrTag(
+                    site=sites[site_key],
+                    work_unit=unit,
+                    target_type=QrTag.TargetType.UNIT,
+                )
+            qr_tag.context_locus = None
+            qr_tag.find_spot = None
+            qr_tag.qr_value = unit.qr_value
+            qr_tag.label = f"{unit.unit_code} Unit Tag"
+            qr_tag.description = f"Operational QR for {unit.title}."
+            qr_tag.is_active = True
+            qr_tag.full_clean()
+            qr_tag.save()
+            self._remember_unique_qr_value(
+                seeded_values,
+                unit.qr_value,
+                f"{unit.unit_code} unit tag",
+            )
 
         for key, context in contexts.items():
             site_key, slot, context_index = key
-            qr_value = f"qr:{site_key}:{slot.lower()}:context:{context_index}"
+            qr_value = (
+                f"qr:{site_key}:{slot.lower()}:context:"
+                f"{self._randomish_qr_suffix(site_key, slot, context_index, 'context')}"
+            )
+            self._remember_unique_qr_value(
+                seeded_values,
+                qr_value,
+                f"{context.code} context tag",
+            )
             QrTag.objects.update_or_create(
                 qr_value=qr_value,
                 defaults={
@@ -840,10 +921,17 @@ class Command(BaseCommand):
                     "is_active": True,
                 },
             )
-            seeded_values.add(qr_value)
 
             find_spot = find_spots[key]
-            qr_value = f"qr:{site_key}:{slot.lower()}:spot:{context_index}"
+            qr_value = (
+                f"qr:{site_key}:{slot.lower()}:spot:"
+                f"{self._randomish_qr_suffix(site_key, slot, context_index, 'spot')}"
+            )
+            self._remember_unique_qr_value(
+                seeded_values,
+                qr_value,
+                f"{find_spot.spot_code} find spot tag",
+            )
             QrTag.objects.update_or_create(
                 qr_value=qr_value,
                 defaults={
@@ -857,7 +945,6 @@ class Command(BaseCommand):
                     "is_active": True,
                 },
             )
-            seeded_values.add(qr_value)
 
         QrTag.objects.exclude(qr_value__in=seeded_values).delete()
 
@@ -965,11 +1052,77 @@ class Command(BaseCommand):
             defaults={"status": PermitRenewalRequest.Status.REVIEWED},
         )
         PermitRenewalRequest.objects.update_or_create(
-            site=sites["sagalassos"],
-            requested_by=users["emre"],
-            note="Permit renewal requested to reopen terrace comparison work after lapse.",
+            site=sites["hattusa"],
+            requested_by=users["zeynep"],
+            note="Permit renewal requested to extend Upper City survey recording after the AI review pass.",
             defaults={"status": PermitRenewalRequest.Status.PENDING},
         )
+
+    def _retire_removed_demo_sites(self, sites, find_spots):
+        find_spots_by_site = {}
+        for (site_key, _slot, _context_index), find_spot in find_spots.items():
+            find_spots_by_site.setdefault(site_key, []).append(find_spot)
+
+        for legacy_site_code, target_site_key in self.LEGACY_SITE_RETIREMENTS.items():
+            target_site = sites[target_site_key]
+            if target_site.site_code == legacy_site_code:
+                continue
+
+            legacy_site = ExcavationSite.objects.filter(
+                site_code=legacy_site_code
+            ).first()
+            if legacy_site is None:
+                continue
+
+            target_spots = find_spots_by_site.get(target_site_key) or list(
+                target_site.find_spots.select_related("work_unit").order_by("id")
+            )
+            if not target_spots:
+                continue
+
+            for index, fragment in enumerate(
+                CeramicFragment.objects.filter(site=legacy_site).order_by("id")
+            ):
+                target_spot = target_spots[index % len(target_spots)]
+                fragment.site = target_site
+                fragment.work_unit = target_spot.work_unit
+                fragment.find_spot = target_spot
+                fragment.save(
+                    update_fields=("site", "work_unit", "find_spot", "updated_at")
+                )
+                FragmentActivity.objects.filter(fragment=fragment).update(
+                    site=target_site
+                )
+
+            legacy_memberships = SiteMembership.objects.filter(site=legacy_site)
+            for membership in legacy_memberships.select_related("user"):
+                if membership.user.active_membership_id != membership.id:
+                    continue
+                replacement = SiteMembership.objects.filter(
+                    user=membership.user,
+                    site=target_site,
+                    is_active=True,
+                ).first()
+                if replacement is not None:
+                    membership.user.active_membership = replacement
+                    membership.user.save(
+                        update_fields=("active_membership", "updated_at")
+                    )
+
+            FragmentActivity.objects.filter(site=legacy_site).update(site=target_site)
+            PermitRenewalRequest.objects.filter(site=legacy_site).delete()
+            SiteInvitation.objects.filter(site=legacy_site).delete()
+            legacy_memberships.delete()
+            QrTag.objects.filter(site=legacy_site).delete()
+            FindSpot.objects.filter(site=legacy_site).delete()
+            ContextLocus.objects.filter(site=legacy_site).delete()
+            WorkUnit.objects.filter(site=legacy_site).delete()
+            Team.objects.filter(site=legacy_site).delete()
+            legacy_site.delete()
+
+    def _delete_retired_demo_fragments(self):
+        for prefix in self.RETIRED_FRAGMENT_CODE_PREFIXES:
+            CeramicFragment.objects.filter(fragment_code__startswith=prefix).delete()
 
     def _fragment_creator_for_site(self, site_key, offset):
         site_creators = self.SITE_CREATOR_ROTATIONS[site_key]
@@ -979,8 +1132,7 @@ class Command(BaseCommand):
         reviewers = {
             "gordion": "kerem",
             "catalhoyuk": "nazli",
-            "hattusa": "nazli",
-            "sagalassos": "murat",
+            "hattusa": "selda",
         }
         return reviewers[site_key]
 

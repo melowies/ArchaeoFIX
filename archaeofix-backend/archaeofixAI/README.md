@@ -28,9 +28,9 @@ begin with `AI-DEMO`, imports each raw photo as a real `CeramicFragment` and
 find spots, runs segmentation and pair matching, then saves directional
 `AIMatchCandidate` rows for the expert mobile flow.
 
-It reuses the regular rich-demo logins (`kerem.aydin@archaeofix.org`,
-`nazli.tuncer@archaeofix.org`, `murat.ergin@archaeofix.org`, and
-`selda.karaca@archaeofix.org`) for expert review instead of creating an
+It reuses the regular rich-demo logins (`expert.1@archaeofix.org`,
+`expert.2@archaeofix.org`, `expert.3@archaeofix.org`, and
+`expert.4@archaeofix.org`) for expert review instead of creating an
 AI-only credential.
 
 It is idempotent: rerunning it reuses the same demo sites, locations, fragment
